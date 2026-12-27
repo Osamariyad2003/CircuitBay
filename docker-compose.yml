@@ -1,0 +1,94 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-circuitbay}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-circuitbay_dev_2024}
+      POSTGRES_DB: ${POSTGRES_DB:-circuitbay}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./backend/scripts/init-extensions.sql:/docker-entrypoint-initdb.d/01-extensions.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-circuitbay}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  minio:
+    image: minio/minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-circuitbay}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-circuitbay_minio_2024}
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - miniodata:/data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    ports:
+      - "5000:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=${POSTGRES_DB:-circuitbay};Username=${POSTGRES_USER:-circuitbay};Password=${POSTGRES_PASSWORD:-circuitbay_dev_2024}"
+      ConnectionStrings__Redis: "redis:6379"
+      JWT__Secret: "${JWT__Secret:-CHANGE_ME_TO_A_64_CHAR_RANDOM_STRING_IN_PRODUCTION_NEVER_COMMIT}"
+      JWT__Issuer: CircuitBay
+      JWT__Audience: CircuitBay
+      JWT__ExpiryMinutes: "60"
+      S3__Endpoint: "http://minio:9000"
+      S3__AccessKey: "${MINIO_ROOT_USER:-circuitbay}"
+      S3__SecretKey: "${MINIO_ROOT_PASSWORD:-circuitbay_minio_2024}"
+      S3__Bucket: circuitbay-assets
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/health/live"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  web:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "3000:3000"
+    environment:
+      NEXT_PUBLIC_API_URL: http://api:8080/api
+      NEXT_PUBLIC_SITE_URL: http://localhost:3000
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  redisdata:
+  miniodata:

@@ -1,0 +1,6 @@
+@CircuitBay.Api_HostAddress = http://localhost:5189
+
+GET {{CircuitBay.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
