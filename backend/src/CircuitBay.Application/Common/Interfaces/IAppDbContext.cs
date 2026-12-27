@@ -25,6 +25,7 @@ public interface IAppDbContext
     DbSet<BundleItem> BundleItems { get; }
     DbSet<PcBuild> PcBuilds { get; }
     DbSet<PcBuildComponent> PcBuildComponents { get; }
+    DbSet<Coupon> Coupons { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

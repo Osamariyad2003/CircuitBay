@@ -30,6 +30,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext
     public DbSet<BundleItem> BundleItems => Set<BundleItem>();
     public DbSet<PcBuild> PcBuilds => Set<PcBuild>();
     public DbSet<PcBuildComponent> PcBuildComponents => Set<PcBuildComponent>();
+    public DbSet<Coupon> Coupons => Set<Coupon>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -183,6 +184,15 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext
         {
             e.HasOne(x => x.Build).WithMany(x => x.Components).HasForeignKey(x => x.BuildId);
             e.HasOne(x => x.Variant).WithMany().HasForeignKey(x => x.VariantId);
+        });
+
+        // Coupon
+        modelBuilder.Entity<Coupon>(e =>
+        {
+            e.HasIndex(x => x.Code).IsUnique();
+            e.Property(x => x.Value).HasPrecision(12, 3);
+            e.Property(x => x.MinOrderJod).HasPrecision(12, 3);
+            e.Property(x => x.MaxDiscountJod).HasPrecision(12, 3);
         });
     }
 

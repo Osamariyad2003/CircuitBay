@@ -1,4 +1,5 @@
 using CircuitBay.Application.Common.Interfaces;
+using CircuitBay.Infrastructure.Jobs;
 using CircuitBay.Infrastructure.Persistence;
 using CircuitBay.Infrastructure.Services;
 using Microsoft.AspNetCore.Identity;
@@ -38,6 +39,9 @@ public static class DependencyInjection
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<ICatalogService, CatalogService>();
         services.AddScoped<IPcBuilderService, PcBuilderService>();
+        services.AddScoped<IInventoryService, InventoryService>();
+        services.AddScoped<IOrderService, OrderService>();
+        services.AddHostedService<ReservationCleanupJob>();
 
         return services;
     }

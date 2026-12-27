@@ -240,6 +240,28 @@ public static class SeedData
         );
         await db.SaveChangesAsync();
 
-        logger.LogInformation("Database seeded with {Count} products and 1 bundle.", products.Count);
+        // Coupons
+        db.Set<Coupon>().AddRange(
+            new Coupon
+            {
+                Code = "WELCOME10",
+                IsPercentage = true,
+                Value = 10m,
+                MinOrderJod = 50m,
+                MaxDiscountJod = 25m,
+                IsActive = true,
+                ExpiresAt = DateTime.UtcNow.AddMonths(6)
+            },
+            new Coupon
+            {
+                Code = "FLAT5",
+                IsPercentage = false,
+                Value = 5m,
+                MinOrderJod = 30m,
+                IsActive = true
+            });
+        await db.SaveChangesAsync();
+
+        logger.LogInformation("Database seeded with {Count} products, 1 bundle, and 2 coupons.", products.Count);
     }
 }

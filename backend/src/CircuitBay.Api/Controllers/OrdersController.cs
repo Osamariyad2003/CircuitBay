@@ -1,0 +1,67 @@
+using System.Security.Claims;
+using CircuitBay.Application.Common.Interfaces;
+using CircuitBay.Application.DTOs.Order;
+using FluentValidation;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace CircuitBay.Api.Controllers;
+
+[ApiController]
+[Route("api/[controller]")]
+public class OrdersController : ControllerBase
+{
+    private readonly IOrderService _orderService;
+    private readonly IValidator<CheckoutRequest> _checkoutValidator;
+
+    public OrdersController(IOrderService orderService, IValidator<CheckoutRequest> checkoutValidator)
+    {
+        _orderService = orderService;
+        _checkoutValidator = checkoutValidator;
+    }
+
+    [HttpPost("checkout")]
+    public async Task<ActionResult<CheckoutResponse>> Checkout(
+        [FromBody] CheckoutRequest request,
+        [FromHeader(Name = "Idempotency-Key")] Guid? idempotencyKey,
+        CancellationToken ct)
+    {
+        var validation = await _checkoutValidator.ValidateAsync(request, ct);
+        if (!validation.IsValid)
+            return ValidationProblem(new ValidationProblemDetails(
+                validation.Errors.GroupBy(e => e.PropertyName)
+                    .ToDictionary(g => g.Key, g => g.Select(e => e.ErrorMessage).ToArray())));
+
+        var key = idempotencyKey ?? Guid.NewGuid();
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+
+        var result = await _orderService.CheckoutAsync(request, key, userId, ct);
+        return StatusCode(StatusCodes.Status201Created, result);
+    }
+
+    [Authorize(Policy = "RequireCustomer")]
+    [HttpGet]
+    public async Task<ActionResult<List<OrderSummaryDto>>> GetMyOrders(CancellationToken ct)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
+        var result = await _orderService.GetUserOrdersAsync(userId, ct);
+        return Ok(result);
+    }
+
+    [Authorize(Policy = "RequireCustomer")]
+    [HttpGet("{id:int}")]
+    public async Task<ActionResult<OrderDetailDto>> GetOrder(int id, CancellationToken ct)
+    {
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var result = await _orderService.GetOrderAsync(id, userId, ct);
+        return Ok(result);
+    }
+
+    [HttpGet("shipping-rates")]
+    public async Task<ActionResult<List<ShippingQuoteDto>>> GetShippingRates(
+        [FromQuery] decimal subtotalJod, CancellationToken ct)
+    {
+        var result = await _orderService.GetShippingRatesAsync(subtotalJod, ct);
+        return Ok(result);
+    }
+}
