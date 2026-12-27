@@ -1,5 +1,6 @@
 using CircuitBay.Application.Common.Interfaces;
 using CircuitBay.Infrastructure.Persistence;
+using CircuitBay.Infrastructure.Services;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -33,6 +34,8 @@ public static class DependencyInjection
         })
         .AddEntityFrameworkStores<AppDbContext>()
         .AddDefaultTokenProviders();
+
+        services.AddScoped<IAuthService, AuthService>();
 
         return services;
     }

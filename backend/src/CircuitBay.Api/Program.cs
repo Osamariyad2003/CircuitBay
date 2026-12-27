@@ -61,7 +61,26 @@ builder.Services.AddAuthentication(options =>
     };
 });
 
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("RequireCustomer", policy =>
+        policy.RequireRole("Customer", "B2BBuyer", "SalesStaff", "WarehouseStaff", "Admin"));
+
+    options.AddPolicy("RequireB2B", policy =>
+        policy.RequireRole("B2BBuyer", "SalesStaff", "Admin"));
+
+    options.AddPolicy("RequireSalesStaff", policy =>
+        policy.RequireRole("SalesStaff", "Admin"));
+
+    options.AddPolicy("RequireWarehouseStaff", policy =>
+        policy.RequireRole("WarehouseStaff", "Admin"));
+
+    options.AddPolicy("RequireStaff", policy =>
+        policy.RequireRole("SalesStaff", "WarehouseStaff", "Admin"));
+
+    options.AddPolicy("RequireAdmin", policy =>
+        policy.RequireRole("Admin"));
+});
 
 // CORS
 builder.Services.AddCors(options =>
