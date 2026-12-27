@@ -36,6 +36,7 @@ public static class DependencyInjection
         .AddDefaultTokenProviders();
 
         services.AddScoped<IAuthService, AuthService>();
+        services.AddScoped<ICatalogService, CatalogService>();
 
         return services;
     }
