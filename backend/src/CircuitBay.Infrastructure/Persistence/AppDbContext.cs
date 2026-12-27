@@ -26,6 +26,10 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext
     public DbSet<Inquiry> Inquiries => Set<Inquiry>();
     public DbSet<WishlistItem> WishlistItems => Set<WishlistItem>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<Bundle> Bundles => Set<Bundle>();
+    public DbSet<BundleItem> BundleItems => Set<BundleItem>();
+    public DbSet<PcBuild> PcBuilds => Set<PcBuild>();
+    public DbSet<PcBuildComponent> PcBuildComponents => Set<PcBuildComponent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -153,6 +157,32 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext
         {
             e.HasIndex(x => x.Token).IsUnique();
             e.HasIndex(x => x.UserId);
+        });
+
+        // Bundle
+        modelBuilder.Entity<Bundle>(e =>
+        {
+            e.HasIndex(x => x.Slug).IsUnique();
+            e.Property(x => x.DiscountPercent).HasPrecision(5, 2);
+        });
+
+        modelBuilder.Entity<BundleItem>(e =>
+        {
+            e.HasOne(x => x.Bundle).WithMany(x => x.Items).HasForeignKey(x => x.BundleId);
+            e.HasOne(x => x.Product).WithMany().HasForeignKey(x => x.ProductId);
+        });
+
+        // PcBuild
+        modelBuilder.Entity<PcBuild>(e =>
+        {
+            e.HasIndex(x => x.ShareCode).IsUnique();
+            e.HasIndex(x => x.UserId);
+        });
+
+        modelBuilder.Entity<PcBuildComponent>(e =>
+        {
+            e.HasOne(x => x.Build).WithMany(x => x.Components).HasForeignKey(x => x.BuildId);
+            e.HasOne(x => x.Variant).WithMany().HasForeignKey(x => x.VariantId);
         });
     }
 

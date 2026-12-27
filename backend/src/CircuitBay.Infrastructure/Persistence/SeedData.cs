@@ -212,6 +212,34 @@ public static class SeedData
         );
 
         await db.SaveChangesAsync();
-        logger.LogInformation("Database seeded with {Count} products.", products.Count);
+
+        // Sample bundle
+        var bundleCpu = products.First(p => p.product.Slug == "amd-ryzen-5-7600x").product;
+        var bundleMobo = products.First(p => p.product.Slug == "msi-b650-tomahawk").product;
+        var bundleRam = products.First(p => p.product.Slug == "corsair-vengeance-ddr5-6000-32gb").product;
+        var bundleSsd = products.First(p => p.product.Slug == "samsung-990-pro-2tb").product;
+
+        var bundle = new Bundle
+        {
+            Name = "AM5 Starter Kit",
+            NameAr = "حزمة AM5 للمبتدئين",
+            Slug = "am5-starter-kit",
+            Description = "Everything you need to start an AM5 build — CPU, motherboard, RAM, and fast NVMe storage.",
+            DescriptionAr = "كل ما تحتاجه لبدء تجميعة AM5 — معالج ولوحة أم وذاكرة وتخزين سريع.",
+            DiscountPercent = 5m,
+            IsActive = true
+        };
+        db.Set<Bundle>().Add(bundle);
+        await db.SaveChangesAsync();
+
+        db.Set<BundleItem>().AddRange(
+            new BundleItem { BundleId = bundle.Id, ProductId = bundleCpu.Id, SlotLabel = "CPU", SortOrder = 1 },
+            new BundleItem { BundleId = bundle.Id, ProductId = bundleMobo.Id, SlotLabel = "Motherboard", SortOrder = 2 },
+            new BundleItem { BundleId = bundle.Id, ProductId = bundleRam.Id, SlotLabel = "RAM", SortOrder = 3 },
+            new BundleItem { BundleId = bundle.Id, ProductId = bundleSsd.Id, SlotLabel = "Storage", SortOrder = 4 }
+        );
+        await db.SaveChangesAsync();
+
+        logger.LogInformation("Database seeded with {Count} products and 1 bundle.", products.Count);
     }
 }

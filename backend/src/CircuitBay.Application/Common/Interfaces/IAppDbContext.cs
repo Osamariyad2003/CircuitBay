@@ -21,6 +21,10 @@ public interface IAppDbContext
     DbSet<Inquiry> Inquiries { get; }
     DbSet<WishlistItem> WishlistItems { get; }
     DbSet<RefreshToken> RefreshTokens { get; }
+    DbSet<Bundle> Bundles { get; }
+    DbSet<BundleItem> BundleItems { get; }
+    DbSet<PcBuild> PcBuilds { get; }
+    DbSet<PcBuildComponent> PcBuildComponents { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

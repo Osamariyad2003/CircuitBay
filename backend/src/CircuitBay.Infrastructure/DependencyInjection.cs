@@ -37,6 +37,7 @@ public static class DependencyInjection
 
         services.AddScoped<IAuthService, AuthService>();
         services.AddScoped<ICatalogService, CatalogService>();
+        services.AddScoped<IPcBuilderService, PcBuilderService>();
 
         return services;
     }
