@@ -26,6 +26,13 @@ public interface IAppDbContext
     DbSet<PcBuild> PcBuilds { get; }
     DbSet<PcBuildComponent> PcBuildComponents { get; }
     DbSet<Coupon> Coupons { get; }
+    DbSet<StockAlert> StockAlerts { get; }
+    DbSet<PriceAlert> PriceAlerts { get; }
+    DbSet<CustomerDevice> CustomerDevices { get; }
+    DbSet<RmaRequest> RmaRequests { get; }
+    DbSet<B2BQuote> B2BQuotes { get; }
+    DbSet<B2BQuoteItem> B2BQuoteItems { get; }
+    DbSet<FinancingApplication> FinancingApplications { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

@@ -41,6 +41,9 @@ public static class DependencyInjection
         services.AddScoped<IPcBuilderService, PcBuilderService>();
         services.AddScoped<IInventoryService, InventoryService>();
         services.AddScoped<IOrderService, OrderService>();
+        services.AddScoped<IAlertService, AlertService>();
+        services.AddScoped<IInquiryService, InquiryService>();
+        services.AddScoped<IAccountService, AccountService>();
         services.AddHostedService<ReservationCleanupJob>();
 
         return services;

@@ -31,6 +31,13 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext
     public DbSet<PcBuild> PcBuilds => Set<PcBuild>();
     public DbSet<PcBuildComponent> PcBuildComponents => Set<PcBuildComponent>();
     public DbSet<Coupon> Coupons => Set<Coupon>();
+    public DbSet<StockAlert> StockAlerts => Set<StockAlert>();
+    public DbSet<PriceAlert> PriceAlerts => Set<PriceAlert>();
+    public DbSet<CustomerDevice> CustomerDevices => Set<CustomerDevice>();
+    public DbSet<RmaRequest> RmaRequests => Set<RmaRequest>();
+    public DbSet<B2BQuote> B2BQuotes => Set<B2BQuote>();
+    public DbSet<B2BQuoteItem> B2BQuoteItems => Set<B2BQuoteItem>();
+    public DbSet<FinancingApplication> FinancingApplications => Set<FinancingApplication>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -193,6 +200,58 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext
             e.Property(x => x.Value).HasPrecision(12, 3);
             e.Property(x => x.MinOrderJod).HasPrecision(12, 3);
             e.Property(x => x.MaxDiscountJod).HasPrecision(12, 3);
+        });
+
+        // StockAlert
+        modelBuilder.Entity<StockAlert>(e =>
+        {
+            e.HasIndex(x => new { x.VariantId, x.Email, x.IsTriggered });
+            e.HasOne(x => x.Variant).WithMany().HasForeignKey(x => x.VariantId);
+        });
+
+        // PriceAlert
+        modelBuilder.Entity<PriceAlert>(e =>
+        {
+            e.Property(x => x.TargetPriceJod).HasPrecision(12, 3);
+            e.HasOne(x => x.Variant).WithMany().HasForeignKey(x => x.VariantId);
+        });
+
+        // CustomerDevice (Warranty Vault)
+        modelBuilder.Entity<CustomerDevice>(e =>
+        {
+            e.HasIndex(x => x.UserId);
+            e.HasOne(x => x.OrderItem).WithMany().HasForeignKey(x => x.OrderItemId);
+            e.HasOne(x => x.Product).WithMany().HasForeignKey(x => x.ProductId);
+        });
+
+        // RmaRequest
+        modelBuilder.Entity<RmaRequest>(e =>
+        {
+            e.HasIndex(x => x.RmaNumber).IsUnique();
+            e.HasIndex(x => x.UserId);
+            e.HasOne(x => x.Device).WithMany().HasForeignKey(x => x.DeviceId);
+        });
+
+        // B2BQuote
+        modelBuilder.Entity<B2BQuote>(e =>
+        {
+            e.HasIndex(x => x.UserId);
+            e.Property(x => x.QuotedTotalJod).HasPrecision(12, 3);
+        });
+
+        modelBuilder.Entity<B2BQuoteItem>(e =>
+        {
+            e.Property(x => x.UnitPriceJod).HasPrecision(12, 3);
+            e.HasOne(x => x.Quote).WithMany(x => x.Items).HasForeignKey(x => x.QuoteId);
+            e.HasOne(x => x.Product).WithMany().HasForeignKey(x => x.ProductId);
+        });
+
+        // FinancingApplication
+        modelBuilder.Entity<FinancingApplication>(e =>
+        {
+            e.Property(x => x.MonthlyIncomeJod).HasPrecision(12, 3);
+            e.Property(x => x.RequestedAmountJod).HasPrecision(12, 3);
+            e.HasOne(x => x.Product).WithMany().HasForeignKey(x => x.ProductId);
         });
     }
 
