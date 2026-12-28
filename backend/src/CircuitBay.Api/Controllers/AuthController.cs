@@ -175,7 +175,7 @@ public class AuthController : ControllerBase
         {
             HttpOnly = true,
             Secure = _secureCookies,
-            SameSite = SameSiteMode.Lax,
+            SameSite = SameSiteMode.Strict,
             Expires = DateTime.UtcNow.AddDays(7),
             Path = "/api/auth"
         });

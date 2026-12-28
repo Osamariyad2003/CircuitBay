@@ -1,7 +1,9 @@
 import { apiConfig } from "./config";
 
-async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  const res = await fetch(`${apiConfig.baseUrl}${path}`, {
+let refreshPromise: Promise<void> | null = null;
+
+async function rawFetch(path: string, options?: RequestInit): Promise<Response> {
+  return fetch(`${apiConfig.baseUrl}${path}`, {
     ...options,
     credentials: "include",
     headers: {
@@ -10,6 +12,34 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
     },
     signal: options?.signal ?? AbortSignal.timeout(apiConfig.timeout),
   });
+}
+
+async function tryRefreshToken(): Promise<boolean> {
+  try {
+    const res = await rawFetch("/auth/refresh", { method: "POST" });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function request<T>(path: string, options?: RequestInit): Promise<T> {
+  let res = await rawFetch(path, options);
+
+  if (res.status === 401 && !path.startsWith("/auth/")) {
+    if (!refreshPromise) {
+      refreshPromise = tryRefreshToken().then((ok) => {
+        refreshPromise = null;
+        if (!ok) throw new ApiError(401, "Session expired", {});
+      });
+    }
+    try {
+      await refreshPromise;
+      res = await rawFetch(path, options);
+    } catch {
+      // refresh failed, fall through to error handling below
+    }
+  }
 
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));

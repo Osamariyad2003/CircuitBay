@@ -150,7 +150,7 @@ public class AuthService : IAuthService
         if (!result.Succeeded)
         {
             var errors = string.Join("; ", result.Errors.Select(e => e.Description));
-            throw new InvalidOperationException($"Password change failed: {errors}");
+            throw new BadRequestException($"Password change failed: {errors}");
         }
     }
 

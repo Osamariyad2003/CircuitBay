@@ -192,7 +192,7 @@ public class OrderService : IOrderService
                 OrderNumber = orderNumber,
                 IdempotencyKey = idempotencyKey,
                 UserId = userId,
-                CustomerName = request.CustomerName,
+                CustomerName = request.CustomerName.Trim(),
                 Email = request.Email,
                 Phone = request.Phone,
                 Address = request.Address,
