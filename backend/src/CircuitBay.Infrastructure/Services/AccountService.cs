@@ -43,7 +43,7 @@ public class AccountService : IAccountService
         if (device.WarrantyExpiresAt <= DateTime.UtcNow)
             throw new ConflictException("Warranty has expired for this device.");
 
-        var rmaNumber = $"RMA-{DateTime.UtcNow:yyMMdd}-{Random.Shared.Next(100000, 999999)}";
+        var rmaNumber = $"RMA-{DateTime.UtcNow:yyMMdd}-{Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(4))}";
 
         var rma = new RmaRequest
         {
@@ -129,6 +129,86 @@ public class AccountService : IAccountService
                 q.Items.Select(i => new B2BQuoteItemDto(
                     i.ProductId, i.Product.Name, i.Quantity, i.UnitPriceJod, i.Notes)).ToList()))
             .ToListAsync(ct);
+    }
+
+    public async Task<List<AddressDto>> GetAddressesAsync(string userId, CancellationToken ct = default)
+    {
+        return await _db.Addresses
+            .Where(a => a.UserId == userId)
+            .OrderByDescending(a => a.IsDefault)
+            .ThenByDescending(a => a.CreatedAt)
+            .Select(a => new AddressDto(a.Id, a.Label, a.FullName, a.Phone, a.Street, a.City, a.Country, a.IsDefault))
+            .ToListAsync(ct);
+    }
+
+    public async Task<AddressDto> CreateAddressAsync(CreateAddressRequest request, string userId, CancellationToken ct = default)
+    {
+        var isFirst = !await _db.Addresses.AnyAsync(a => a.UserId == userId, ct);
+
+        var address = new Address
+        {
+            UserId = userId,
+            Label = request.Label,
+            FullName = request.FullName,
+            Phone = request.Phone,
+            Street = request.Street,
+            City = request.City,
+            Country = request.Country,
+            IsDefault = isFirst
+        };
+
+        _db.Addresses.Add(address);
+        await _db.SaveChangesAsync(ct);
+
+        return new AddressDto(address.Id, address.Label, address.FullName, address.Phone, address.Street, address.City, address.Country, address.IsDefault);
+    }
+
+    public async Task<AddressDto> UpdateAddressAsync(int id, UpdateAddressRequest request, string userId, CancellationToken ct = default)
+    {
+        var address = await _db.Addresses.FirstOrDefaultAsync(a => a.Id == id && a.UserId == userId, ct)
+            ?? throw new NotFoundException("Address", id);
+
+        address.Label = request.Label;
+        address.FullName = request.FullName;
+        address.Phone = request.Phone;
+        address.Street = request.Street;
+        address.City = request.City;
+        address.Country = request.Country;
+
+        await _db.SaveChangesAsync(ct);
+
+        return new AddressDto(address.Id, address.Label, address.FullName, address.Phone, address.Street, address.City, address.Country, address.IsDefault);
+    }
+
+    public async Task DeleteAddressAsync(int id, string userId, CancellationToken ct = default)
+    {
+        var address = await _db.Addresses.FirstOrDefaultAsync(a => a.Id == id && a.UserId == userId, ct)
+            ?? throw new NotFoundException("Address", id);
+
+        _db.Addresses.Remove(address);
+        await _db.SaveChangesAsync(ct);
+
+        if (address.IsDefault)
+        {
+            var next = await _db.Addresses.Where(a => a.UserId == userId).OrderBy(a => a.CreatedAt).FirstOrDefaultAsync(ct);
+            if (next != null)
+            {
+                next.IsDefault = true;
+                await _db.SaveChangesAsync(ct);
+            }
+        }
+    }
+
+    public async Task SetDefaultAddressAsync(int id, string userId, CancellationToken ct = default)
+    {
+        var addresses = await _db.Addresses.Where(a => a.UserId == userId).ToListAsync(ct);
+        var target = addresses.FirstOrDefault(a => a.Id == id)
+            ?? throw new NotFoundException("Address", id);
+
+        foreach (var a in addresses)
+            a.IsDefault = a.Id == id;
+
+        await _db.SaveChangesAsync(ct);
     }
 
     public async Task<FinancingDto> ApplyForFinancingAsync(CreateFinancingRequest request, string? userId, CancellationToken ct = default)

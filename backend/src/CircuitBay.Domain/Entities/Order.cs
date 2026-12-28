@@ -24,6 +24,7 @@ public class Order : BaseEntity
     public decimal SubtotalJod { get; set; }
     public decimal DiscountJod { get; set; }
     public decimal ShippingJod { get; set; }
+    public decimal CodFeeJod { get; set; }
     public decimal TotalJod { get; set; }
 
     public string? CouponCode { get; set; }

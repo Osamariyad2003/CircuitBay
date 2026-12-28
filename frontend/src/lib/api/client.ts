@@ -1,18 +1,12 @@
+export { ApiError } from "./services";
+export type { CheckoutRequestPayload, CheckoutResponsePayload, ShippingRate } from "./services";
+
 export interface ProblemDetails {
   title?: string;
   status?: number;
   detail?: string;
   traceId?: string;
   errors?: Record<string, string[]>;
-}
-
-export class ApiError extends Error {
-  constructor(
-    public status: number,
-    public problem: ProblemDetails,
-  ) {
-    super(problem.detail ?? problem.title ?? `Request failed with status ${status}`);
-  }
 }
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000/api";
@@ -37,7 +31,8 @@ export async function apiFetch<T>(
     } catch {
       // fallback to default
     }
-    throw new ApiError(res.status, problem);
+    const { ApiError } = await import("./services");
+    throw new ApiError(res.status, problem.detail ?? problem.title ?? `Request failed with status ${res.status}`, problem as Record<string, unknown>);
   }
 
   if (res.status === 204) return undefined as T;

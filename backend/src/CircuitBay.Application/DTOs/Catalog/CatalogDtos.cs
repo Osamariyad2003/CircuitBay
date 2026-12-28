@@ -173,3 +173,54 @@ public record WarehouseStockDto(
     string WarehouseName,
     int Available
 );
+
+// ── Admin Product Management ──
+
+public record CreateProductRequest
+{
+    public string Name { get; init; } = string.Empty;
+    public string NameAr { get; init; } = string.Empty;
+    public string Slug { get; init; } = string.Empty;
+    public string? Description { get; init; }
+    public string? DescriptionAr { get; init; }
+    public int CategoryId { get; init; }
+    public int BrandId { get; init; }
+    public bool IsFeatured { get; init; }
+    public string? MainImageUrl { get; init; }
+    public string Sku { get; init; } = string.Empty;
+    public decimal PriceJod { get; init; }
+    public decimal? CompareAtPriceJod { get; init; }
+    public int StockQuantity { get; init; }
+}
+
+public record UpdateProductRequest
+{
+    public string? Name { get; init; }
+    public string? NameAr { get; init; }
+    public string? Description { get; init; }
+    public string? DescriptionAr { get; init; }
+    public int? CategoryId { get; init; }
+    public int? BrandId { get; init; }
+    public bool? IsFeatured { get; init; }
+    public bool? IsActive { get; init; }
+    public string? MainImageUrl { get; init; }
+    public decimal? PriceJod { get; init; }
+    public decimal? CompareAtPriceJod { get; init; }
+}
+
+public record AdminProductDto(
+    int Id,
+    string Name,
+    string NameAr,
+    string Slug,
+    string? MainImageUrl,
+    string BrandName,
+    string CategoryName,
+    string Sku,
+    decimal PriceJod,
+    decimal? CompareAtPriceJod,
+    int TotalStock,
+    bool IsFeatured,
+    bool IsActive,
+    DateTime CreatedAt
+);

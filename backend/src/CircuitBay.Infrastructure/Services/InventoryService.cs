@@ -35,9 +35,10 @@ public class InventoryService : IInventoryService
             var variant = variants.FirstOrDefault(v => v.Id == item.VariantId);
             if (variant == null) continue;
 
-            var totalAvailable = variant.InventoryItems.Sum(i => i.AvailableQty);
-            var qty = Math.Min(item.Quantity, Math.Max(totalAvailable, 0));
-            if (qty <= 0) qty = item.Quantity;
+            var totalAvailable = Math.Max(variant.InventoryItems.Sum(i => i.AvailableQty), 0);
+            var qty = totalAvailable > 0
+                ? Math.Min(item.Quantity, totalAvailable)
+                : 0;
 
             lines.Add(new CartLineDto(
                 VariantId: variant.Id,

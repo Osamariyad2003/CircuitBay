@@ -20,6 +20,7 @@ public class OrdersController : ControllerBase
         _checkoutValidator = checkoutValidator;
     }
 
+    [Authorize]
     [HttpPost("checkout")]
     public async Task<ActionResult<CheckoutResponse>> Checkout(
         [FromBody] CheckoutRequest request,
@@ -33,7 +34,7 @@ public class OrdersController : ControllerBase
                     .ToDictionary(g => g.Key, g => g.Select(e => e.ErrorMessage).ToArray())));
 
         var key = idempotencyKey ?? Guid.NewGuid();
-        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
 
         var result = await _orderService.CheckoutAsync(request, key, userId, ct);
         return StatusCode(StatusCodes.Status201Created, result);
@@ -52,7 +53,7 @@ public class OrdersController : ControllerBase
     [HttpGet("{id:int}")]
     public async Task<ActionResult<OrderDetailDto>> GetOrder(int id, CancellationToken ct)
     {
-        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
+        var userId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
         var result = await _orderService.GetOrderAsync(id, userId, ct);
         return Ok(result);
     }

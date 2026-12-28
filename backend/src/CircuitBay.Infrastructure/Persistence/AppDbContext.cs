@@ -38,6 +38,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext
     public DbSet<B2BQuote> B2BQuotes => Set<B2BQuote>();
     public DbSet<B2BQuoteItem> B2BQuoteItems => Set<B2BQuoteItem>();
     public DbSet<FinancingApplication> FinancingApplications => Set<FinancingApplication>();
+    public DbSet<Address> Addresses => Set<Address>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -244,6 +245,12 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext
             e.Property(x => x.UnitPriceJod).HasPrecision(12, 3);
             e.HasOne(x => x.Quote).WithMany(x => x.Items).HasForeignKey(x => x.QuoteId);
             e.HasOne(x => x.Product).WithMany().HasForeignKey(x => x.ProductId);
+        });
+
+        // Address
+        modelBuilder.Entity<Address>(e =>
+        {
+            e.HasIndex(x => x.UserId);
         });
 
         // FinancingApplication

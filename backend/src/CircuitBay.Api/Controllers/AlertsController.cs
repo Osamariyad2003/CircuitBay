@@ -14,6 +14,7 @@ public class AlertsController : ControllerBase
 
     public AlertsController(IAlertService alertService) => _alertService = alertService;
 
+    [Authorize]
     [HttpPost("restock")]
     public async Task<ActionResult<AlertResponse>> CreateRestockAlert(
         [FromBody] CreateStockAlertRequest request, CancellationToken ct)
@@ -23,6 +24,7 @@ public class AlertsController : ControllerBase
         return StatusCode(StatusCodes.Status201Created, result);
     }
 
+    [Authorize]
     [HttpPost("price-drop")]
     public async Task<ActionResult<AlertResponse>> CreatePriceDropAlert(
         [FromBody] CreatePriceAlertRequest request, CancellationToken ct)

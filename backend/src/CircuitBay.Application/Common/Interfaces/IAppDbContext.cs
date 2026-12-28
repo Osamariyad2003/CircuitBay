@@ -33,6 +33,7 @@ public interface IAppDbContext
     DbSet<B2BQuote> B2BQuotes { get; }
     DbSet<B2BQuoteItem> B2BQuoteItems { get; }
     DbSet<FinancingApplication> FinancingApplications { get; }
+    DbSet<Address> Addresses { get; }
 
     Task<int> SaveChangesAsync(CancellationToken cancellationToken = default);
 }

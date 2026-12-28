@@ -8,6 +8,8 @@ const nextConfig: NextConfig = {
     remotePatterns: [
       { protocol: "http", hostname: "localhost" },
       { protocol: "http", hostname: "minio" },
+      { protocol: "https", hostname: "images.unsplash.com" },
+      { protocol: "https", hostname: "image.citycenter.jo" },
     ],
   },
   turbopack: {

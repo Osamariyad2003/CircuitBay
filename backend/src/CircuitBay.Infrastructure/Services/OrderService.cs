@@ -19,6 +19,7 @@ public class OrderService : IOrderService
     private readonly string _webhookSecret;
 
     private const decimal FreeShippingThreshold = 100m;
+    private const decimal CodFeeJod = 2.000m;
 
     private static readonly Dictionary<DeliveryZone, (decimal Fee, string EstDays, string Label)> ShippingRates = new()
     {
@@ -32,8 +33,11 @@ public class OrderService : IOrderService
     {
         _db = db;
         _logger = logger;
-        _webhookSecret = config["Payment:WebhookSecret"] ?? "default-dev-secret";
+        _webhookSecret = config["Payment:WebhookSecret"]
+            ?? throw new InvalidOperationException("Payment:WebhookSecret configuration is required.");
     }
+
+    private const int MaxConcurrencyRetries = 3;
 
     public async Task<CheckoutResponse> CheckoutAsync(
         CheckoutRequest request, Guid idempotencyKey, string? userId, CancellationToken ct = default)
@@ -49,6 +53,28 @@ public class OrderService : IOrderService
                 existingOrder.PaymentStatus.ToString(), existingOrder.Status.ToString(), null);
         }
 
+        for (int attempt = 0; attempt < MaxConcurrencyRetries; attempt++)
+        {
+            try
+            {
+                return await ExecuteCheckoutAsync(request, idempotencyKey, userId, ct);
+            }
+            catch (DbUpdateConcurrencyException) when (attempt < MaxConcurrencyRetries - 1)
+            {
+                _logger.LogWarning("Checkout concurrency conflict (attempt {Attempt}), retrying...", attempt + 1);
+                _db.ChangeTracker.Clear();
+            }
+        }
+
+        throw new ConflictException("Unable to complete checkout due to concurrent inventory changes. Please try again.");
+    }
+
+    private async Task<CheckoutResponse> ExecuteCheckoutAsync(
+        CheckoutRequest request, Guid idempotencyKey, string? userId, CancellationToken ct)
+    {
+        var strategy = _db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
         await using var transaction = await _db.Database.BeginTransactionAsync(ct);
         try
         {
@@ -127,18 +153,19 @@ public class OrderService : IOrderService
                         c.IsActive &&
                         (c.ExpiresAt == null || c.ExpiresAt > DateTime.UtcNow), ct);
 
-                if (coupon != null)
+                if (coupon == null)
+                    throw new ConflictException("Invalid or expired coupon code.");
+
+                if (coupon.MaxUsageCount.HasValue && coupon.UsedCount >= coupon.MaxUsageCount.Value)
                 {
-                    if (coupon.MaxUsageCount.HasValue && coupon.UsedCount >= coupon.MaxUsageCount.Value)
-                    {
-                        // Coupon exhausted, ignore silently
-                    }
-                    else if (coupon.MinOrderJod.HasValue && subtotal < coupon.MinOrderJod.Value)
-                    {
-                        // Below minimum, ignore
-                    }
-                    else
-                    {
+                    throw new ConflictException("Coupon has reached its maximum usage limit.");
+                }
+                else if (coupon.MinOrderJod.HasValue && subtotal < coupon.MinOrderJod.Value)
+                {
+                    throw new ConflictException($"Minimum order of {coupon.MinOrderJod.Value:F3} JOD required for this coupon.");
+                }
+                else
+                {
                         discountJod = coupon.IsPercentage
                             ? subtotal * coupon.Value / 100m
                             : coupon.Value;
@@ -151,12 +178,12 @@ public class OrderService : IOrderService
 
                         coupon.UsedCount++;
                     }
-                }
             }
 
             var afterDiscount = subtotal - discountJod;
             var shippingJod = CalculateShipping(request.DeliveryZone, afterDiscount);
-            var totalJod = afterDiscount + shippingJod;
+            var codFee = request.PaymentMethod == PaymentMethod.CashOnDelivery ? CodFeeJod : 0m;
+            var totalJod = afterDiscount + shippingJod + codFee;
 
             var orderNumber = GenerateOrderNumber();
 
@@ -180,6 +207,7 @@ public class OrderService : IOrderService
                 SubtotalJod = subtotal,
                 DiscountJod = discountJod,
                 ShippingJod = shippingJod,
+                CodFeeJod = codFee,
                 TotalJod = totalJod,
                 CouponCode = request.CouponCode,
                 Items = orderItems
@@ -209,6 +237,7 @@ public class OrderService : IOrderService
             await transaction.RollbackAsync(ct);
             throw;
         }
+        }); // end strategy.ExecuteAsync
     }
 
     public async Task<OrderDetailDto> GetOrderAsync(int orderId, string? userId, CancellationToken ct = default)
@@ -218,7 +247,7 @@ public class OrderService : IOrderService
             .FirstOrDefaultAsync(o => o.Id == orderId, ct)
             ?? throw new NotFoundException("Order", orderId);
 
-        if (userId != null && order.UserId != userId)
+        if (order.UserId != userId)
             throw new UnauthorizedAccessException("Cannot access this order.");
 
         return MapOrderDetail(order);
@@ -337,8 +366,8 @@ public class OrderService : IOrderService
     private static string GenerateOrderNumber()
     {
         var timestamp = DateTime.UtcNow.ToString("yyMMdd");
-        var random = Random.Shared.Next(100000, 999999);
-        return $"CB-{timestamp}-{random}";
+        var uniquePart = Convert.ToHexStringLower(System.Security.Cryptography.RandomNumberGenerator.GetBytes(4));
+        return $"CB-{timestamp}-{uniquePart}";
     }
 
     private string ComputeHmac(string data)

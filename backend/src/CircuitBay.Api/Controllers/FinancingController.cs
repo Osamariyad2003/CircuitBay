@@ -1,12 +1,14 @@
 using System.Security.Claims;
 using CircuitBay.Application.Common.Interfaces;
 using CircuitBay.Application.DTOs.Account;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace CircuitBay.Api.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
+[Authorize]
 public class FinancingController : ControllerBase
 {
     private readonly IAccountService _accountService;

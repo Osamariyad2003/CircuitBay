@@ -19,6 +19,9 @@ public class CartController : ControllerBase
     public async Task<ActionResult<CartMergeResponse>> MergeCart(
         [FromBody] CartMergeRequest request, CancellationToken ct)
     {
+        if (request.Items.Count > 50)
+            return BadRequest(new ProblemDetails { Title = "Cart cannot exceed 50 distinct items." });
+
         var result = await _inventoryService.MergeCartAsync(request, ct);
         return Ok(result);
     }

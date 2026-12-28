@@ -63,6 +63,32 @@ public record B2BQuoteItemDto(
     decimal? UnitPriceJod,
     string? Notes);
 
+public record AddressDto(
+    int Id,
+    string Label,
+    string FullName,
+    string Phone,
+    string Street,
+    string City,
+    string Country,
+    bool IsDefault);
+
+public record CreateAddressRequest(
+    string Label,
+    string FullName,
+    string Phone,
+    string Street,
+    string City,
+    string Country = "Jordan");
+
+public record UpdateAddressRequest(
+    string Label,
+    string FullName,
+    string Phone,
+    string Street,
+    string City,
+    string Country = "Jordan");
+
 public record CreateFinancingRequest(
     string FullName,
     string Email,

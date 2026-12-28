@@ -54,7 +54,7 @@ public class CatalogService : ICatalogService
         if (string.IsNullOrWhiteSpace(query) || query.Length < 2)
             return new SearchSuggestResult([], []);
 
-        var trimmed = query.Trim();
+        var trimmed = EscapeLikePattern(query.Trim());
 
         // pg_trgm similarity search on products
         var products = await _db.Products
@@ -115,7 +115,7 @@ public class CatalogService : ICatalogService
         // Text search
         if (!string.IsNullOrEmpty(request.Search))
         {
-            var term = request.Search.Trim();
+            var term = EscapeLikePattern(request.Search.Trim());
             query = query.Where(p =>
                 EF.Functions.ILike(p.Name, $"%{term}%")
                 || EF.Functions.ILike(p.NameAr, $"%{term}%")
@@ -138,51 +138,44 @@ public class CatalogService : ICatalogService
             query = query.Where(p => p.Variants.Any(v => v.Condition == request.Condition.Value));
 
         // ── Facets (computed on the filtered set before pagination) ──
+        // EF Core DbContext is not thread-safe — run queries sequentially.
         var facetQuery = query;
 
-        var brandFacetsTask = facetQuery
-            .GroupBy(p => new { p.Brand.Slug, p.Brand.Name })
-            .Select(g => new FacetBucket(g.Key.Slug, g.Key.Name, g.Count()))
+        var totalCount = await facetQuery.CountAsync(ct);
+
+        var brandFacets = await facetQuery
+            .GroupBy(p => new { Slug = p.Brand.Slug, Name = p.Brand.Name })
+            .Select(g => new { g.Key.Slug, g.Key.Name, Count = g.Count() })
             .OrderByDescending(f => f.Count)
             .ToListAsync(ct);
 
-        var categoryFacetsTask = facetQuery
-            .GroupBy(p => new { p.Category.Slug, p.Category.Name })
-            .Select(g => new FacetBucket(g.Key.Slug, g.Key.Name, g.Count()))
+        var categoryFacets = await facetQuery
+            .GroupBy(p => new { Slug = p.Category.Slug, Name = p.Category.Name })
+            .Select(g => new { g.Key.Slug, g.Key.Name, Count = g.Count() })
             .OrderByDescending(f => f.Count)
             .ToListAsync(ct);
 
-        var conditionFacetsTask = facetQuery
+        var conditionFacets = await facetQuery
             .SelectMany(p => p.Variants)
             .GroupBy(v => v.Condition)
-            .Select(g => new FacetBucket(
-                g.Key.ToString(), g.Key.ToString(), g.Count()))
+            .Select(g => new { Key = g.Key, Count = g.Count() })
             .ToListAsync(ct);
 
-        var priceMinTask = facetQuery
+        var priceMin = await facetQuery
             .SelectMany(p => p.Variants)
-            .MinAsync(v => (decimal?)v.PriceJod, ct);
+            .MinAsync(v => (decimal?)v.PriceJod, ct) ?? 0;
 
-        var priceMaxTask = facetQuery
+        var priceMax = await facetQuery
             .SelectMany(p => p.Variants)
-            .MaxAsync(v => (decimal?)v.PriceJod, ct);
-
-        var totalCountTask = query.CountAsync(ct);
-
-        await Task.WhenAll(brandFacetsTask, categoryFacetsTask, conditionFacetsTask,
-            priceMinTask, priceMaxTask, totalCountTask);
-
-        var brandFacets = await brandFacetsTask;
-        var categoryFacets = await categoryFacetsTask;
-        var conditionFacets = await conditionFacetsTask;
-        var priceMin = (await priceMinTask) ?? 0;
-        var priceMax = (await priceMaxTask) ?? 0;
-        var totalCount = await totalCountTask;
+            .MaxAsync(v => (decimal?)v.PriceJod, ct) ?? 0;
 
         // Dynamic jsonb spec facets — extracted via raw SQL for top spec keys
         var specFacets = await BuildSpecFacetsAsync(facetQuery, ct);
 
-        var facets = new FacetResult(brandFacets, categoryFacets, conditionFacets,
+        var facets = new FacetResult(
+            brandFacets.Select(f => new FacetBucket(f.Slug, f.Name, f.Count)).ToList(),
+            categoryFacets.Select(f => new FacetBucket(f.Slug, f.Name, f.Count)).ToList(),
+            conditionFacets.Select(f => new FacetBucket(f.Key.ToString(), f.Key.ToString(), f.Count)).ToList(),
             specFacets, priceMin, priceMax);
 
         // ── Sorting ──
@@ -339,6 +332,120 @@ public class CatalogService : ICatalogService
             .Select(b => new BrandDto(b.Id, b.Name, b.Slug, b.LogoUrl))
             .ToListAsync(ct);
     }
+
+    public async Task<AdminProductDto> CreateProductAsync(CreateProductRequest request, CancellationToken ct)
+    {
+        var category = await _db.Categories.FindAsync([request.CategoryId], ct)
+            ?? throw new NotFoundException("Category", request.CategoryId);
+        var brand = await _db.Brands.FindAsync([request.BrandId], ct)
+            ?? throw new NotFoundException("Brand", request.BrandId);
+
+        var product = new Domain.Entities.Product
+        {
+            Name = request.Name,
+            NameAr = request.NameAr,
+            Slug = request.Slug,
+            Description = request.Description,
+            DescriptionAr = request.DescriptionAr,
+            CategoryId = request.CategoryId,
+            BrandId = request.BrandId,
+            IsFeatured = request.IsFeatured,
+            MainImageUrl = request.MainImageUrl,
+            IsActive = true
+        };
+
+        _db.Products.Add(product);
+        await _db.SaveChangesAsync(ct);
+
+        var variant = new Domain.Entities.ProductVariant
+        {
+            ProductId = product.Id,
+            Sku = request.Sku,
+            PriceJod = request.PriceJod,
+            CompareAtPriceJod = request.CompareAtPriceJod,
+            Condition = Domain.Enums.ProductCondition.New
+        };
+
+        _db.ProductVariants.Add(variant);
+        await _db.SaveChangesAsync(ct);
+
+        var warehouse = await _db.Warehouses.FirstOrDefaultAsync(ct);
+        if (warehouse != null && request.StockQuantity > 0)
+        {
+            _db.InventoryItems.Add(new Domain.Entities.InventoryItem
+            {
+                VariantId = variant.Id,
+                WarehouseId = warehouse.Id,
+                OnHandQty = request.StockQuantity
+            });
+            await _db.SaveChangesAsync(ct);
+        }
+
+        return new AdminProductDto(
+            product.Id, product.Name, product.NameAr, product.Slug,
+            product.MainImageUrl, brand.Name, category.Name,
+            variant.Sku, variant.PriceJod, variant.CompareAtPriceJod,
+            request.StockQuantity, product.IsFeatured, product.IsActive,
+            product.CreatedAt
+        );
+    }
+
+    public async Task<AdminProductDto> UpdateProductAsync(int id, UpdateProductRequest request, CancellationToken ct)
+    {
+        var product = await _db.Products
+            .Include(p => p.Brand)
+            .Include(p => p.Category)
+            .Include(p => p.Variants).ThenInclude(v => v.InventoryItems)
+            .FirstOrDefaultAsync(p => p.Id == id, ct)
+            ?? throw new NotFoundException("Product", id);
+
+        if (request.Name != null) product.Name = request.Name;
+        if (request.NameAr != null) product.NameAr = request.NameAr;
+        if (request.Description != null) product.Description = request.Description;
+        if (request.DescriptionAr != null) product.DescriptionAr = request.DescriptionAr;
+        if (request.CategoryId.HasValue) product.CategoryId = request.CategoryId.Value;
+        if (request.BrandId.HasValue) product.BrandId = request.BrandId.Value;
+        if (request.IsFeatured.HasValue) product.IsFeatured = request.IsFeatured.Value;
+        if (request.IsActive.HasValue) product.IsActive = request.IsActive.Value;
+        if (request.MainImageUrl != null) product.MainImageUrl = request.MainImageUrl;
+
+        var primaryVariant = product.Variants.OrderBy(v => v.PriceJod).FirstOrDefault();
+        if (primaryVariant != null)
+        {
+            if (request.PriceJod.HasValue) primaryVariant.PriceJod = request.PriceJod.Value;
+            if (request.CompareAtPriceJod.HasValue) primaryVariant.CompareAtPriceJod = request.CompareAtPriceJod.Value;
+        }
+
+        await _db.SaveChangesAsync(ct);
+
+        await _db.Entry(product).Reference(p => p.Brand).LoadAsync(ct);
+        await _db.Entry(product).Reference(p => p.Category).LoadAsync(ct);
+
+        var variant = product.Variants.OrderBy(v => v.PriceJod).FirstOrDefault();
+        var totalStock = product.Variants
+            .SelectMany(v => v.InventoryItems)
+            .Sum(i => Math.Max(0, i.OnHandQty - i.ReservedQty));
+
+        return new AdminProductDto(
+            product.Id, product.Name, product.NameAr, product.Slug,
+            product.MainImageUrl, product.Brand.Name, product.Category.Name,
+            variant?.Sku ?? "", variant?.PriceJod ?? 0, variant?.CompareAtPriceJod,
+            totalStock, product.IsFeatured, product.IsActive,
+            product.CreatedAt
+        );
+    }
+
+    public async Task DeleteProductAsync(int id, CancellationToken ct)
+    {
+        var product = await _db.Products.FindAsync([id], ct)
+            ?? throw new NotFoundException("Product", id);
+
+        product.IsActive = false;
+        await _db.SaveChangesAsync(ct);
+    }
+
+    private static string EscapeLikePattern(string input) =>
+        input.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
 
     private async Task<Dictionary<string, List<FacetBucket>>> BuildSpecFacetsAsync(
         IQueryable<Domain.Entities.Product> query, CancellationToken ct)

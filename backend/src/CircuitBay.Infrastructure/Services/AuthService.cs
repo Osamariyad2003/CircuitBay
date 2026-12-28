@@ -31,7 +31,7 @@ public class AuthService : IAuthService
         _config = config;
     }
 
-    public async Task<AuthResponse> RegisterAsync(RegisterRequest request, CancellationToken ct)
+    public async Task<(AuthResponse Auth, string RefreshToken)> RegisterAsync(RegisterRequest request, CancellationToken ct)
     {
         var existing = await _userManager.FindByEmailAsync(request.Email);
         if (existing != null)
@@ -57,18 +57,20 @@ public class AuthService : IAuthService
 
         var role = UserRole.Customer.ToString();
         var (accessToken, expires) = GenerateAccessToken(user, role);
+        var refreshToken = await CreateRefreshTokenAsync(user.Id, ct);
 
-        return new AuthResponse(user.Id, user.Email!, user.FullName, role, accessToken, expires);
+        var auth = new AuthResponse(user.Id, user.Email!, user.FullName, role, accessToken, expires);
+        return (auth, refreshToken);
     }
 
     public async Task<(AuthResponse Auth, string RefreshToken)> LoginAsync(LoginRequest request, CancellationToken ct)
     {
         var user = await _userManager.FindByEmailAsync(request.Email)
-            ?? throw new NotFoundException("Invalid email or password.");
+            ?? throw new AuthenticationException("Invalid email or password.");
 
         var valid = await _userManager.CheckPasswordAsync(user, request.Password);
         if (!valid)
-            throw new NotFoundException("Invalid email or password.");
+            throw new AuthenticationException("Invalid email or password.");
 
         var roles = await _userManager.GetRolesAsync(user);
         var primaryRole = roles.FirstOrDefault() ?? UserRole.Customer.ToString();
@@ -82,28 +84,36 @@ public class AuthService : IAuthService
 
     public async Task<(TokenRefreshResponse Token, string NewRefreshToken)> RefreshAsync(string refreshToken, CancellationToken ct)
     {
-        var stored = await _db.RefreshTokens
-            .FirstOrDefaultAsync(x => x.Token == refreshToken, ct)
-            ?? throw new NotFoundException("Invalid refresh token.");
+        var strategy = _db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            await using var transaction = await _db.Database.BeginTransactionAsync(
+                System.Data.IsolationLevel.Serializable, ct);
 
-        if (!stored.IsActive)
-            throw new ConflictException("Refresh token is expired or revoked.");
+            var stored = await _db.RefreshTokens
+                .FirstOrDefaultAsync(x => x.Token == refreshToken, ct)
+                ?? throw new NotFoundException("Invalid refresh token.");
 
-        stored.RevokedAt = DateTime.UtcNow;
+            if (!stored.IsActive)
+                throw new ConflictException("Refresh token is expired or revoked.");
 
-        var user = await _userManager.FindByIdAsync(stored.UserId)
-            ?? throw new NotFoundException("User not found.");
+            stored.RevokedAt = DateTime.UtcNow;
 
-        var roles = await _userManager.GetRolesAsync(user);
-        var primaryRole = roles.FirstOrDefault() ?? UserRole.Customer.ToString();
+            var user = await _userManager.FindByIdAsync(stored.UserId)
+                ?? throw new NotFoundException("User not found.");
 
-        var (accessToken, expires) = GenerateAccessToken(user, primaryRole);
-        var newRefreshToken = await CreateRefreshTokenAsync(user.Id, ct);
+            var roles = await _userManager.GetRolesAsync(user);
+            var primaryRole = roles.FirstOrDefault() ?? UserRole.Customer.ToString();
 
-        stored.ReplacedByToken = newRefreshToken;
-        await _db.SaveChangesAsync(ct);
+            var (accessToken, expires) = GenerateAccessToken(user, primaryRole);
+            var newRefreshToken = await CreateRefreshTokenAsync(user.Id, ct);
 
-        return (new TokenRefreshResponse(accessToken, expires), newRefreshToken);
+            stored.ReplacedByToken = newRefreshToken;
+            await _db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+
+            return (new TokenRefreshResponse(accessToken, expires), newRefreshToken);
+        });
     }
 
     public async Task RevokeRefreshTokenAsync(string refreshToken, CancellationToken ct)
@@ -141,6 +151,49 @@ public class AuthService : IAuthService
         {
             var errors = string.Join("; ", result.Errors.Select(e => e.Description));
             throw new InvalidOperationException($"Password change failed: {errors}");
+        }
+    }
+
+    public async Task<string> GeneratePasswordResetTokenAsync(string email, CancellationToken ct = default)
+    {
+        var user = await _userManager.FindByEmailAsync(email);
+        if (user == null)
+            return string.Empty;
+
+        return await _userManager.GeneratePasswordResetTokenAsync(user);
+    }
+
+    public async Task ResetPasswordAsync(ResetPasswordRequest request, CancellationToken ct = default)
+    {
+        var user = await _userManager.FindByEmailAsync(request.Email)
+            ?? throw new NotFoundException("User not found.");
+
+        var result = await _userManager.ResetPasswordAsync(user, request.Token, request.NewPassword);
+        if (!result.Succeeded)
+        {
+            var errors = string.Join("; ", result.Errors.Select(e => e.Description));
+            throw new InvalidOperationException($"Password reset failed: {errors}");
+        }
+    }
+
+    public async Task<string> GenerateEmailVerificationTokenAsync(string userId, CancellationToken ct = default)
+    {
+        var user = await _userManager.FindByIdAsync(userId)
+            ?? throw new NotFoundException("User not found.");
+
+        return await _userManager.GenerateEmailConfirmationTokenAsync(user);
+    }
+
+    public async Task VerifyEmailAsync(VerifyEmailRequest request, CancellationToken ct = default)
+    {
+        var user = await _userManager.FindByIdAsync(request.UserId)
+            ?? throw new NotFoundException("User not found.");
+
+        var result = await _userManager.ConfirmEmailAsync(user, request.Token);
+        if (!result.Succeeded)
+        {
+            var errors = string.Join("; ", result.Errors.Select(e => e.Description));
+            throw new InvalidOperationException($"Email verification failed: {errors}");
         }
     }
 
