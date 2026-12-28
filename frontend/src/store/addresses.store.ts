@@ -61,8 +61,7 @@ export const useAddressStore = create<AddressState>()(
             country: address.country,
             isDefault: address.isDefault,
             postalCode: null,
-            id: 0,
-          });
+          } as Omit<AddressDto, "id">);
           const local = toLocal(created);
           set((state) => ({ addresses: [...state.addresses, local] }));
         } catch {

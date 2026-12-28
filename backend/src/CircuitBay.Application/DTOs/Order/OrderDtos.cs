@@ -73,7 +73,8 @@ public record PaymentWebhookRequest(
     string PaymentReference,
     string Status,
     decimal AmountJod,
-    string Signature);
+    string Signature,
+    long? Timestamp = null);
 
 public record ShippingQuoteDto(
     DeliveryZone Zone,

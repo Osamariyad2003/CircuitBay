@@ -266,7 +266,18 @@ public class OrderService : IOrderService
 
     public async Task ProcessPaymentWebhookAsync(PaymentWebhookRequest request, CancellationToken ct = default)
     {
-        var expectedSig = ComputeHmac($"{request.OrderNumber}:{request.AmountJod}:{request.Status}");
+        if (request.Timestamp.HasValue)
+        {
+            var webhookTime = DateTimeOffset.FromUnixTimeSeconds(request.Timestamp.Value);
+            var drift = DateTimeOffset.UtcNow - webhookTime;
+            if (drift.Duration() > TimeSpan.FromMinutes(5))
+                throw new UnauthorizedAccessException("Webhook timestamp outside allowed window.");
+        }
+
+        var sigPayload = request.Timestamp.HasValue
+            ? $"{request.OrderNumber}:{request.AmountJod}:{request.Status}:{request.Timestamp}"
+            : $"{request.OrderNumber}:{request.AmountJod}:{request.Status}";
+        var expectedSig = ComputeHmac(sigPayload);
         if (!CryptographicOperations.FixedTimeEquals(
             Encoding.UTF8.GetBytes(expectedSig), Encoding.UTF8.GetBytes(request.Signature)))
         {

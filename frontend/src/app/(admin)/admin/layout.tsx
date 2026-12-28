@@ -10,7 +10,7 @@ const ADMIN_ROLES = ["Admin", "SalesStaff", "WarehouseStaff"];
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const user = useAuthStore((s) => s.user);
-  const isLoading = useAuthStore((s) => s.isLoading);
+  const isLoading = useAuthStore((s) => s.loading);
   const router = useRouter();
   const [checked, setChecked] = useState(false);
 
