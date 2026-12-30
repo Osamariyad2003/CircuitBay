@@ -2,6 +2,9 @@
 
 import Link from "next/link";
 
+// Read once at load: Cache Components rejects reading the clock while rendering
+const CURRENT_YEAR = new Date().getFullYear();
+
 const footerLinks = {
   en: {
     shop: {
@@ -156,7 +159,7 @@ export function Footer({ locale }: { locale: string }) {
         {/* Bottom */}
         <div className="mt-10 flex flex-col items-center gap-4 border-t border-zinc-200 pt-6 dark:border-zinc-800 sm:flex-row sm:justify-between">
           <p className="text-xs text-zinc-400">
-            &copy; {new Date().getFullYear()} CircuitBay. {content.copyright}
+            &copy; {CURRENT_YEAR} CircuitBay. {content.copyright}
           </p>
           <div className="flex items-center gap-2">
             {[

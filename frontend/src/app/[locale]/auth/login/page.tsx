@@ -5,6 +5,9 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { useState } from "react";
 
+// Read once at load: Cache Components rejects reading the clock while rendering
+const CURRENT_YEAR = new Date().getFullYear();
+
 export default function LoginPage() {
   const { locale } = useParams<{ locale: string }>();
   const { signIn, isLoaded } = useSignIn();
@@ -61,7 +64,7 @@ export default function LoginPage() {
             </div>
           </div>
           <p className="text-xs text-blue-200/50">
-            &copy; {new Date().getFullYear()} CircuitBay
+            &copy; {CURRENT_YEAR} CircuitBay
           </p>
         </div>
       </div>

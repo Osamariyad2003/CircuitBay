@@ -122,12 +122,16 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
-// Apply pending migrations and seed in development
-if (app.Environment.IsDevelopment())
+// Apply pending migrations in every environment
+using (var scope = app.Services.CreateScope())
 {
-    using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await db.Database.MigrateAsync();
+}
+
+// Seed sample data (includes test accounts) in development only
+if (app.Environment.IsDevelopment())
+{
     await CircuitBay.Infrastructure.Persistence.SeedData.SeedAsync(app.Services);
 }
 
