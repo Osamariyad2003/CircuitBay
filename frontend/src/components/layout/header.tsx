@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { useUser, useClerk } from "@clerk/nextjs";
 import { useCartStore } from "@/store/cart.store";
-import { useAuthStore } from "@/store/auth.store";
 import { useWishlistStore } from "@/store/wishlist.store";
 
 const t = {
@@ -12,11 +12,11 @@ const t = {
     search: "Search products...",
     cart: "Cart",
     signIn: "Sign In",
-    signOut: "Sign Out",
     account: "Account",
     orders: "Orders",
     wishlist: "Wishlist",
     addresses: "Addresses",
+    signOut: "Sign Out",
     menu: "Menu",
     free: "Free shipping on orders over 100 JOD",
     hotline: "Call us: 06-400-1234",
@@ -25,11 +25,11 @@ const t = {
     search: "ابحث عن منتجات...",
     cart: "السلة",
     signIn: "تسجيل الدخول",
-    signOut: "خروج",
     account: "حسابي",
     orders: "طلباتي",
     wishlist: "المفضلة",
     addresses: "العناوين",
+    signOut: "تسجيل الخروج",
     menu: "القائمة",
     free: "شحن مجاني للطلبات فوق 100 دينار",
     hotline: "اتصل بنا: 06-400-1234",
@@ -39,25 +39,29 @@ const t = {
 export function Header({ locale }: { locale: string }) {
   const router = useRouter();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [mounted, setMounted] = useState(false);
-  const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const userMenuRef = useRef<HTMLDivElement>(null);
   const isAr = locale === "ar";
   const labels = isAr ? t.ar : t.en;
 
+  const { isSignedIn, user } = useUser();
+  const { signOut } = useClerk();
   const cartCount = useCartStore((s) => s.totalItems);
   const wishlistCount = useWishlistStore((s) => s.items.length);
-  const user = useAuthStore((s) => s.user);
-  const logout = useAuthStore((s) => s.logout);
 
   useEffect(() => setMounted(true), []);
 
   useEffect(() => {
-    if (!userMenuOpen) return;
-    const handler = () => setUserMenuOpen(false);
-    document.addEventListener("click", handler);
-    return () => document.removeEventListener("click", handler);
-  }, [userMenuOpen]);
+    const handleClickOutside = (e: MouseEvent) => {
+      if (userMenuRef.current && !userMenuRef.current.contains(e.target as Node)) {
+        setUserMenuOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -65,6 +69,8 @@ export function Header({ locale }: { locale: string }) {
       router.push(`/${locale}/search?q=${encodeURIComponent(searchQuery.trim())}`);
     }
   };
+
+  const userInitial = user?.fullName?.charAt(0)?.toUpperCase() || user?.firstName?.charAt(0)?.toUpperCase() || "U";
 
   const desktopNav = isAr
     ? [
@@ -156,42 +162,69 @@ export function Header({ locale }: { locale: string }) {
 
           {/* Actions */}
           <div className="flex items-center gap-1 ms-auto">
-            {/* User dropdown */}
-            {mounted && user ? (
-              <div className="relative">
+            {/* Custom user dropdown (signed in) */}
+            {isSignedIn ? (
+              <div className="relative hidden sm:block" ref={userMenuRef}>
                 <button
-                  onClick={(e) => { e.stopPropagation(); setUserMenuOpen(!userMenuOpen); }}
-                  className="hidden sm:flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm text-zinc-700 transition-colors hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                  onClick={() => setUserMenuOpen(!userMenuOpen)}
+                  className="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm font-medium text-zinc-700 transition-colors hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-800"
                 >
-                  <div className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700 dark:bg-blue-900/50 dark:text-blue-300">
-                    {user.fullName.charAt(0).toUpperCase()}
-                  </div>
-                  <span className="max-w-[80px] truncate font-medium">{user.fullName.split(" ")[0]}</span>
-                  <svg className={`h-3 w-3 transition-transform ${userMenuOpen ? "rotate-180" : ""}`} fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
+                  {user?.imageUrl ? (
+                    <img src={user.imageUrl} alt="" className="h-7 w-7 rounded-full" />
+                  ) : (
+                    <span className="flex h-7 w-7 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-600 dark:bg-blue-900/40 dark:text-blue-300">
+                      {userInitial}
+                    </span>
+                  )}
+                  <span className="hidden md:inline max-w-[100px] truncate">
+                    {user?.firstName || (isAr ? "حسابي" : "Account")}
+                  </span>
+                  <svg className={`h-3.5 w-3.5 transition-transform ${userMenuOpen ? "rotate-180" : ""}`} fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5" />
                   </svg>
                 </button>
+
                 {userMenuOpen && (
-                  <div className="absolute end-0 top-full mt-1 w-48 rounded-xl border border-zinc-200 bg-white py-1 shadow-lg dark:border-zinc-700 dark:bg-zinc-900">
-                    <div className="border-b border-zinc-100 px-4 py-2 dark:border-zinc-800">
-                      <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">{user.fullName}</p>
-                      <p className="text-xs text-zinc-500 truncate">{user.email}</p>
+                  <div className="absolute end-0 top-full mt-1.5 w-56 rounded-xl border border-zinc-200 bg-white py-1.5 shadow-lg dark:border-zinc-700 dark:bg-zinc-900 z-50">
+                    <div className="border-b border-zinc-100 px-4 py-2.5 dark:border-zinc-800">
+                      <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 truncate">
+                        {user?.fullName || user?.firstName}
+                      </p>
+                      <p className="text-xs text-zinc-500 dark:text-zinc-400 truncate">
+                        {user?.primaryEmailAddress?.emailAddress}
+                      </p>
                     </div>
-                    <Link href={`/${locale}/account`} className="flex items-center gap-2 px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-800">
-                      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z" /></svg>
-                      {labels.account}
-                    </Link>
-                    <Link href={`/${locale}/account/orders`} className="flex items-center gap-2 px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-800">
-                      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 10.5V6a3.75 3.75 0 1 0-7.5 0v4.5m11.356-1.993 1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 0 1-1.12-1.243l1.264-12A1.125 1.125 0 0 1 5.513 7.5h12.974c.576 0 1.059.435 1.119 1.007ZM8.625 10.5a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm7.5 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" /></svg>
-                      {labels.orders}
-                    </Link>
-                    <Link href={`/${locale}/account/wishlist`} className="flex items-center gap-2 px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-800">
-                      <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12Z" /></svg>
-                      {labels.wishlist}
-                    </Link>
-                    <div className="border-t border-zinc-100 dark:border-zinc-800">
-                      <button onClick={logout} className="flex w-full items-center gap-2 px-4 py-2 text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20">
-                        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9" /></svg>
+                    <div className="py-1">
+                      {[
+                        { label: labels.account, href: `/${locale}/account`, icon: "M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z" },
+                        { label: labels.orders, href: `/${locale}/account/orders`, icon: "M15.75 10.5V6a3.75 3.75 0 1 0-7.5 0v4.5m11.356-1.993 1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 0 1-1.12-1.243l1.264-12A1.125 1.125 0 0 1 5.513 7.5h12.974c.576 0 1.059.435 1.119 1.007ZM8.625 10.5a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Zm7.5 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z" },
+                        { label: labels.wishlist, href: `/${locale}/account/wishlist`, icon: "M21 8.25c0-2.485-2.099-4.5-4.688-4.5-1.935 0-3.597 1.126-4.312 2.733-.715-1.607-2.377-2.733-4.313-2.733C5.1 3.75 3 5.765 3 8.25c0 7.22 9 12 9 12s9-4.78 9-12Z" },
+                        { label: labels.addresses, href: `/${locale}/account/addresses`, icon: "M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM19.5 10.5c0 7.142-7.5 11.25-7.5 11.25S4.5 17.642 4.5 10.5a7.5 7.5 0 1 1 15 0Z" },
+                      ].map((item) => (
+                        <Link
+                          key={item.href}
+                          href={item.href}
+                          onClick={() => setUserMenuOpen(false)}
+                          className="flex items-center gap-2.5 px-4 py-2 text-sm text-zinc-700 hover:bg-zinc-50 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                        >
+                          <svg className="h-4 w-4 text-zinc-400" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
+                            <path strokeLinecap="round" strokeLinejoin="round" d={item.icon} />
+                          </svg>
+                          {item.label}
+                        </Link>
+                      ))}
+                    </div>
+                    <div className="border-t border-zinc-100 py-1 dark:border-zinc-800">
+                      <button
+                        onClick={() => {
+                          setUserMenuOpen(false);
+                          signOut({ redirectUrl: `/${locale}` });
+                        }}
+                        className="flex w-full items-center gap-2.5 px-4 py-2 text-sm text-red-600 hover:bg-red-50 dark:text-red-400 dark:hover:bg-red-900/20"
+                      >
+                        <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 9V5.25A2.25 2.25 0 0 0 13.5 3h-6a2.25 2.25 0 0 0-2.25 2.25v13.5A2.25 2.25 0 0 0 7.5 21h6a2.25 2.25 0 0 0 2.25-2.25V15m3 0 3-3m0 0-3-3m3 3H9" />
+                        </svg>
                         {labels.signOut}
                       </button>
                     </div>
@@ -290,14 +323,6 @@ export function Header({ locale }: { locale: string }) {
       {mobileMenuOpen && (
         <nav className="lg:hidden border-b border-zinc-100 bg-white px-4 pb-4 dark:border-zinc-800 dark:bg-zinc-950">
           <MobileNavLinks locale={locale} onClose={() => setMobileMenuOpen(false)} />
-          {mounted && user && (
-            <button
-              onClick={logout}
-              className="mt-2 w-full rounded-lg px-3 py-2 text-start text-sm text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20"
-            >
-              {labels.signOut}
-            </button>
-          )}
         </nav>
       )}
     </header>

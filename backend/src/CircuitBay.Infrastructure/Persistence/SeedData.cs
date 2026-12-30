@@ -530,7 +530,7 @@ public static class SeedData
         // ── Sample PC Build (public, shareable) ──────────────────────────
         var pcBuild = new PcBuild
         {
-            UserId = customer.Id,
+            UserId = customer?.Id,
             Name = "Mid-Range Gaming Build 2025",
             ShareCode = "CBUILD-MR2025",
             IsPublic = true
@@ -569,7 +569,7 @@ public static class SeedData
             {
                 Type = InquiryType.GetOffer,
                 ProductId = products.First(p => p.product.Slug == "cc-power-5060ti-127").product.Id,
-                UserId = b2bBuyer.Id,
+                UserId = b2bBuyer?.Id,
                 CustomerName = "Acme IT Procurement",
                 Email = "b2b@acme.jo",
                 Phone = "+962796000000",
@@ -596,7 +596,7 @@ public static class SeedData
         db.PriceAlerts.Add(new PriceAlert
         {
             VariantId = alertVariant1.Id,
-            UserId = customer.Id,
+            UserId = customer?.Id,
             Email = "customer@test.jo",
             TargetPriceJod = 800m,
             IsTriggered = false
@@ -605,7 +605,7 @@ public static class SeedData
         db.StockAlerts.Add(new StockAlert
         {
             VariantId = alertVariant2.Id,
-            UserId = customer.Id,
+            UserId = customer?.Id,
             Email = "customer@test.jo",
             IsTriggered = false
         });
@@ -642,7 +642,7 @@ public static class SeedData
             },
             new Address
             {
-                UserId = customer.Id,
+                UserId = customer?.Id,
                 Label = "Office",
                 FullName = "Ahmad Test",
                 Phone = "+962791234567",
@@ -679,7 +679,7 @@ public static class SeedData
         {
             OrderNumber = "CB-2026-0001",
             IdempotencyKey = Guid.NewGuid(),
-            UserId = customer.Id,
+            UserId = customer?.Id,
             CustomerName = "Ahmad Test",
             Email = "customer@test.jo",
             Phone = "+962791234567",
@@ -714,7 +714,7 @@ public static class SeedData
         {
             OrderNumber = "CB-2026-0002",
             IdempotencyKey = Guid.NewGuid(),
-            UserId = customer.Id,
+            UserId = customer?.Id,
             CustomerName = "Ahmad Test",
             Email = "customer@test.jo",
             Phone = "+962791234567",
@@ -746,7 +746,7 @@ public static class SeedData
         {
             OrderNumber = "CB-2026-0003",
             IdempotencyKey = Guid.NewGuid(),
-            UserId = customer.Id,
+            UserId = customer?.Id,
             CustomerName = "Ahmad Test",
             Email = "customer@test.jo",
             Phone = "+962791234567",
@@ -776,7 +776,7 @@ public static class SeedData
         {
             OrderNumber = "CB-2026-0004",
             IdempotencyKey = Guid.NewGuid(),
-            UserId = customer.Id,
+            UserId = customer?.Id,
             CustomerName = "Ahmad Test",
             Email = "customer@test.jo",
             Phone = "+962791234567",
@@ -846,7 +846,7 @@ public static class SeedData
         {
             OrderNumber = "CB-2026-0006",
             IdempotencyKey = Guid.NewGuid(),
-            UserId = customer.Id,
+            UserId = customer?.Id,
             CustomerName = "Ahmad Test",
             Email = "customer@test.jo",
             Phone = "+962791234567",
@@ -878,7 +878,7 @@ public static class SeedData
         // ── Customer Devices (from delivered orders) ─────────────────────
         var device1 = new CustomerDevice
         {
-            UserId = customer.Id,
+            UserId = customer?.Id,
             OrderItemId = (await db.OrderItems.FirstAsync(oi => oi.OrderId == order1.Id)).Id,
             ProductId = products.First(p => p.product.Slug == "lenovo-thinkpad-e16-gen4").product.Id,
             SerialNumber = "SN-LNV-E16-20260101",
@@ -893,7 +893,7 @@ public static class SeedData
         // ── RMA Request ──────────────────────────────────────────────────
         db.Set<RmaRequest>().Add(new RmaRequest
         {
-            UserId = customer.Id,
+            UserId = customer?.Id,
             DeviceId = device1.Id,
             RmaNumber = "RMA-2026-0001",
             Reason = "Dead pixels on display",
@@ -955,7 +955,7 @@ public static class SeedData
         db.Set<FinancingApplication>().AddRange(
             new FinancingApplication
             {
-                UserId = customer.Id,
+                UserId = customer?.Id,
                 FullName = "Ahmad Test",
                 Email = "customer@test.jo",
                 Phone = "+962791234567",
@@ -970,7 +970,7 @@ public static class SeedData
             },
             new FinancingApplication
             {
-                UserId = customer.Id,
+                UserId = customer?.Id,
                 FullName = "Ahmad Test",
                 Email = "customer@test.jo",
                 Phone = "+962791234567",
@@ -1059,7 +1059,7 @@ public static class SeedData
             {
                 Type = InquiryType.PriceDrop,
                 ProductId = products.First(p => p.product.Slug == "samsung-odyssey-oled-g7-32").product.Id,
-                UserId = customer.Id,
+                UserId = customer?.Id,
                 CustomerName = "Ahmad Test",
                 Email = "customer@test.jo",
                 Phone = "+962791234567",
@@ -1080,7 +1080,7 @@ public static class SeedData
             {
                 Type = InquiryType.FinancingApply,
                 ProductId = products.First(p => p.product.Slug == "cc-power-9070-102").product.Id,
-                UserId = customer.Id,
+                UserId = customer?.Id,
                 CustomerName = "Ahmad Test",
                 Email = "customer@test.jo",
                 Phone = "+962791234567",

@@ -2,10 +2,22 @@
 
 import Image from "next/image";
 import { useParams } from "next/navigation";
-import { useState } from "react";
-import { products } from "@/lib/data/products";
+import { useState, useEffect } from "react";
+import { products as fallbackProducts } from "@/lib/data/products";
 import { formatJod } from "@/lib/utils/format";
 import { useCartStore } from "@/store/cart.store";
+import { PcPreview3D } from "@/components/pc-builder/pc-preview-3d";
+
+interface BuilderProduct {
+  id: number;
+  name: string;
+  nameAr: string;
+  price: number;
+  image: string;
+  slug: string;
+  category: string;
+  categoryName?: string;
+}
 
 interface SlotDef {
   key: string;
@@ -13,49 +25,104 @@ interface SlotDef {
   labelAr: string;
   placeholder: string;
   placeholderAr: string;
-  filter: (p: typeof products[0]) => boolean;
+  filter: (p: BuilderProduct) => boolean;
 }
 
 const slotDefs: SlotDef[] = [
   {
     key: "cpu", label: "Processor", labelAr: "المعالج",
     placeholder: "Select a processor", placeholderAr: "اختر معالج",
-    filter: (p) => p.category === "components" && /cpu|processor|ryzen|core i[3579]|ultra/i.test(p.name) && !/cooler/i.test(p.name),
+    filter: (p) =>
+      p.category === "cpus" ||
+      p.category === "processors" ||
+      (/processor|cpu/i.test(p.categoryName ?? "") && !/cooler/i.test(p.categoryName ?? "")) ||
+      (p.category === "components" && /cpu|processor|ryzen|core i[3579]|ultra/i.test(p.name) && !/cooler|laptop|desktop|gaming pc/i.test(p.name)),
   },
   {
     key: "gpu", label: "Graphics Card", labelAr: "كرت الشاشة",
     placeholder: "Select a graphics card", placeholderAr: "اختر كرت شاشة",
-    filter: (p) => p.category === "components" && /geforce|radeon|rtx\s?\d{4}|rx\s?\d{4}/i.test(p.name),
+    filter: (p) =>
+      p.category === "gpus" ||
+      p.category === "graphics-cards" ||
+      /graphics card|gpu/i.test(p.categoryName ?? "") ||
+      (p.category === "components" && /geforce|radeon|rtx\s?\d{4}|rx\s?\d{4}/i.test(p.name)),
   },
   {
     key: "mobo", label: "Motherboard", labelAr: "اللوحة الأم",
     placeholder: "Select a motherboard", placeholderAr: "اختر لوحة أم",
-    filter: (p) => p.category === "components" && /motherboard|b760|z790|x670|b650/i.test(p.name),
+    filter: (p) =>
+      p.category === "motherboards" ||
+      /motherboard/i.test(p.categoryName ?? "") ||
+      (p.category === "components" && /motherboard|b760|z790|x670|b650|b850|z890/i.test(p.name)),
   },
   {
     key: "ram", label: "Memory (RAM)", labelAr: "الذاكرة",
     placeholder: "Select memory", placeholderAr: "اختر ذاكرة",
-    filter: (p) => p.category === "components" && /\bddr[45]\b|fury|vengeance/i.test(p.name) && !/motherboard|b760|b650/i.test(p.name),
+    filter: (p) =>
+      p.category === "ram" ||
+      p.category === "memory" ||
+      /memory|ram/i.test(p.categoryName ?? "") ||
+      (p.category === "components" && /\bddr[45]\b|fury|vengeance/i.test(p.name) && !/motherboard|b760|b650/i.test(p.name)),
   },
   {
     key: "storage", label: "Storage", labelAr: "التخزين",
     placeholder: "Select storage", placeholderAr: "اختر وحدة تخزين",
-    filter: (p) => p.category === "storage",
+    filter: (p) =>
+      p.category === "storage" ||
+      p.category === "ssd" ||
+      p.category === "hdd" ||
+      /storage|ssd|hdd|nvme/i.test(p.categoryName ?? ""),
   },
   {
     key: "psu", label: "Power Supply", labelAr: "مزود الطاقة",
     placeholder: "Select a power supply", placeholderAr: "اختر مزود طاقة",
-    filter: (p) => p.category === "components" && /\bpsu\b|power supply/i.test(p.name),
+    filter: (p) =>
+      p.category === "power-supplies" ||
+      p.category === "psu" ||
+      /power supply|psu/i.test(p.categoryName ?? "") ||
+      (p.category === "components" && /\bpsu\b|power supply/i.test(p.name)),
   },
   {
     key: "case", label: "Case", labelAr: "الصندوق",
     placeholder: "Select a case", placeholderAr: "اختر صندوق",
-    filter: (p) => p.category === "components" && /\bcase\b|chassis/i.test(p.name),
+    filter: (p) =>
+      p.category === "cases" ||
+      p.category === "pc-cases" ||
+      /\bcase/i.test(p.categoryName ?? "") ||
+      (p.category === "components" && /\bcase\b|chassis/i.test(p.name)),
   },
   {
     key: "cooler", label: "CPU Cooler", labelAr: "مبرد المعالج",
     placeholder: "Select a cooler", placeholderAr: "اختر مبرد",
-    filter: (p) => p.category === "components" && /cooler|cpu cooler|pa120|assassin|aio|radiator/i.test(p.name),
+    filter: (p) =>
+      p.category === "cpu-coolers" ||
+      p.category === "coolers" ||
+      /cooler/i.test(p.categoryName ?? "") ||
+      (p.category === "components" && /cooler|cpu cooler|pa120|assassin|aio|radiator/i.test(p.name)),
+  },
+  {
+    key: "monitor", label: "Monitor", labelAr: "الشاشة",
+    placeholder: "Select a monitor", placeholderAr: "اختر شاشة",
+    filter: (p) =>
+      p.category === "monitors" ||
+      /monitor/i.test(p.categoryName ?? ""),
+  },
+  {
+    key: "keyboard", label: "Keyboard", labelAr: "لوحة المفاتيح",
+    placeholder: "Select a keyboard", placeholderAr: "اختر لوحة مفاتيح",
+    filter: (p) =>
+      p.category === "keyboards" ||
+      /keyboard/i.test(p.categoryName ?? "") ||
+      /keyboard/i.test(p.name),
+  },
+  {
+    key: "mouse", label: "Mouse", labelAr: "الفأرة",
+    placeholder: "Select a mouse", placeholderAr: "اختر فأرة",
+    filter: (p) =>
+      p.category === "mice" ||
+      p.category === "mouse" ||
+      /\bmouse\b/i.test(p.categoryName ?? "") ||
+      (/\bmouse\b/i.test(p.name) && !/pad|mat/i.test(p.name)),
   },
 ];
 
@@ -68,6 +135,9 @@ const slotIcons: Record<string, React.ReactNode> = {
   psu: <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="m3.75 13.5 10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75Z" /></svg>,
   case: <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M5.25 14.25h13.5m-13.5 0a3 3 0 0 1-3-3m3 3a3 3 0 1 0 0 6h13.5a3 3 0 1 0 0-6m-16.5-3a3 3 0 0 1 3-3h13.5a3 3 0 0 1 3 3m-19.5 0a4.5 4.5 0 0 1 .9-2.7L5.737 5.1a3.375 3.375 0 0 1 2.7-1.35h7.126c1.062 0 2.062.5 2.7 1.35l2.587 3.45a4.5 4.5 0 0 1 .9 2.7m0 0a3 3 0 0 1-3 3m0 3h.008v.008h-.008v-.008Zm0-6h.008v.008h-.008v-.008Z" /></svg>,
   cooler: <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M12 3v2.25m6.364.386-1.591 1.591M21 12h-2.25m-.386 6.364-1.591-1.591M12 18.75V21m-4.773-4.227-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0Z" /></svg>,
+  monitor: <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M9 17.25v1.007a3 3 0 0 1-.879 2.122L7.5 21h9l-.621-.621A3 3 0 0 1 15 18.257V17.25m6-12V15a2.25 2.25 0 0 1-2.25 2.25H5.25A2.25 2.25 0 0 1 3 15V5.25A2.25 2.25 0 0 1 5.25 3h13.5A2.25 2.25 0 0 1 21 5.25Z" /></svg>,
+  keyboard: <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M3.75 7.5h16.5A1.5 1.5 0 0 1 21.75 9v6a1.5 1.5 0 0 1-1.5 1.5H3.75A1.5 1.5 0 0 1 2.25 15V9a1.5 1.5 0 0 1 1.5-1.5ZM6 10.5h.008v.008H6V10.5Zm3 0h.008v.008H9V10.5Zm3 0h.008v.008H12V10.5Zm3 0h.008v.008H15V10.5Zm3 0h.008v.008H18V10.5ZM7.5 13.5h9" /></svg>,
+  mouse: <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M12 3a5.25 5.25 0 0 0-5.25 5.25v7.5a5.25 5.25 0 0 0 10.5 0v-7.5A5.25 5.25 0 0 0 12 3Zm0 0v5.25" /></svg>,
 };
 
 type SelectedPart = { id: number; name: string; nameAr: string; price: number; image: string; slug: string };
@@ -78,9 +148,78 @@ export default function PcBuilderPage() {
   const addItem = useCartStore((s) => s.addItem);
   const [selected, setSelected] = useState<Record<string, SelectedPart | null>>({});
   const [openSlot, setOpenSlot] = useState<string | null>(null);
+  const [products, setProducts] = useState<BuilderProduct[]>(() =>
+    fallbackProducts.map((p) => ({
+      id: p.id,
+      name: p.name,
+      nameAr: p.nameAr,
+      price: p.price,
+      image: p.image,
+      slug: p.slug,
+      category: p.category,
+    }))
+  );
+
+  useEffect(() => {
+    const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api";
+    let cancelled = false;
+    fetch(`${apiBase}/products?pageSize=250`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (cancelled || !data?.items?.length) return;
+        const mapped: BuilderProduct[] = data.items.map(
+          (item: {
+            id: number;
+            name: string;
+            nameAr?: string;
+            minPrice?: number;
+            mainImageUrl?: string;
+            slug: string;
+            categorySlug?: string;
+            categoryName?: string;
+          }) => ({
+            id: item.id,
+            name: item.name,
+            nameAr: item.nameAr || item.name,
+            price: item.minPrice ?? 0,
+            image: item.mainImageUrl || "",
+            slug: item.slug,
+            category: item.categorySlug || "",
+            categoryName: item.categoryName || "",
+          })
+        );
+        setProducts(mapped);
+        if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("demo") === "1") {
+          const filled: Record<string, SelectedPart | null> = {};
+          slotDefs.forEach((slot) => {
+            const match = mapped.find(slot.filter);
+            if (match) {
+              filled[slot.key] = {
+                id: match.id,
+                name: match.name,
+                nameAr: match.nameAr,
+                price: match.price,
+                image: match.image,
+                slug: match.slug,
+              };
+            }
+          });
+          setSelected(filled);
+        }
+      })
+      .catch(() => {
+        // keep fallbackProducts
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const total = Object.values(selected).reduce((sum, part) => sum + (part?.price ?? 0), 0);
   const filledCount = Object.values(selected).filter(Boolean).length;
+  const selectedSlots = Object.fromEntries(
+    slotDefs.map((slot) => [slot.key, Boolean(selected[slot.key])])
+  );
 
   const handleAddAllToCart = () => {
     Object.values(selected).forEach((part) => {
@@ -100,6 +239,8 @@ export default function PcBuilderPage() {
           {isAr ? "اختر القطع المتوافقة وابنِ جهازك المثالي" : "Pick compatible parts and build your dream rig"}
         </p>
       </div>
+
+      <PcPreview3D selectedSlots={selectedSlots} isAr={isAr} />
 
       <div className="mt-8 space-y-3">
         {slotDefs.map((slot) => {

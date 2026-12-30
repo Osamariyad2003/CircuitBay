@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { useEffect } from "react";
 import { useCompareStore } from "@/store/compare.store";
 import { formatJod } from "@/lib/utils/format";
 
@@ -15,7 +16,13 @@ const productData: Record<number, { name: string; nameAr: string; slug: string; 
 export default function ComparePage() {
   const { locale } = useParams<{ locale: string }>();
   const isAr = locale === "ar";
-  const { ids, removeId, clearAll } = useCompareStore();
+  const { ids, addId, removeId, clearAll } = useCompareStore();
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("demo") === "1" && ids.length === 0) {
+      [1, 2, 3, 4].forEach((id) => addId(id));
+    }
+  }, []);
 
   const products = ids.map((id) => productData[id]).filter(Boolean);
 

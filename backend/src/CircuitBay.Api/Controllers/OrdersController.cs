@@ -33,14 +33,17 @@ public class OrdersController : ControllerBase
                 validation.Errors.GroupBy(e => e.PropertyName)
                     .ToDictionary(g => g.Key, g => g.Select(e => e.ErrorMessage).ToArray())));
 
-        var key = idempotencyKey ?? Guid.NewGuid();
+        if (!idempotencyKey.HasValue || idempotencyKey.Value == Guid.Empty)
+            return BadRequest(new ProblemDetails { Title = "Idempotency-Key header is required and must be a valid GUID." });
+
+        var key = idempotencyKey.Value;
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
 
         var result = await _orderService.CheckoutAsync(request, key, userId, ct);
         return StatusCode(StatusCodes.Status201Created, result);
     }
 
-    [Authorize(Policy = "RequireCustomer")]
+    [Authorize]
     [HttpGet]
     public async Task<ActionResult<List<OrderSummaryDto>>> GetMyOrders(CancellationToken ct)
     {
@@ -49,7 +52,7 @@ public class OrdersController : ControllerBase
         return Ok(result);
     }
 
-    [Authorize(Policy = "RequireCustomer")]
+    [Authorize]
     [HttpGet("{id:int}")]
     public async Task<ActionResult<OrderDetailDto>> GetOrder(int id, CancellationToken ct)
     {
@@ -62,6 +65,9 @@ public class OrdersController : ControllerBase
     public async Task<ActionResult<List<ShippingQuoteDto>>> GetShippingRates(
         [FromQuery] decimal subtotalJod, CancellationToken ct)
     {
+        if (subtotalJod < 0)
+            return BadRequest(new ProblemDetails { Title = "Subtotal cannot be negative." });
+
         var result = await _orderService.GetShippingRatesAsync(subtotalJod, ct);
         return Ok(result);
     }

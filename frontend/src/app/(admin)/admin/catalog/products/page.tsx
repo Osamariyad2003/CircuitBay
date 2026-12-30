@@ -119,8 +119,8 @@ export default function CatalogProductsPage() {
       isFeatured: p.isFeatured,
       mainImageUrl: p.mainImageUrl || "",
       sku: "",
-      priceJod: String(p.minPriceJod),
-      compareAtPriceJod: p.compareAtPriceJod ? String(p.compareAtPriceJod) : "",
+      priceJod: String(p.minPrice),
+      compareAtPriceJod: p.compareAtPrice ? String(p.compareAtPrice) : "",
       stockQuantity: "0",
     });
     setShowForm(true);
@@ -274,11 +274,11 @@ export default function CatalogProductsPage() {
                       <td className="px-5 py-3 text-zinc-600 dark:text-zinc-400">{product.brandName}</td>
                       <td className="px-5 py-3 text-end">
                         <span className="font-semibold text-zinc-900 dark:text-zinc-100">
-                          {product.minPriceJod.toFixed(3)} JOD
+                          {(product.minPrice ?? 0).toFixed(3)} JOD
                         </span>
-                        {product.compareAtPriceJod && (
+                        {product.compareAtPrice && (
                           <span className="ml-1 text-xs text-zinc-400 line-through">
-                            {product.compareAtPriceJod.toFixed(3)}
+                            {product.compareAtPrice.toFixed(3)}
                           </span>
                         )}
                       </td>

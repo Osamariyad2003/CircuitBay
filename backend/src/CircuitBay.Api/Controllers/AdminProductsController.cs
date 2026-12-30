@@ -32,8 +32,8 @@ public class AdminProductsController : ControllerBase
             BrandSlug = brand,
             IsFeatured = featured,
             SortBy = sortBy ?? "newest",
-            Page = page,
-            PageSize = pageSize
+            Page = Math.Max(1, page),
+            PageSize = Math.Clamp(pageSize, 1, 100)
         };
 
         var result = await _catalog.GetProductsAsync(request, ct);
@@ -44,7 +44,7 @@ public class AdminProductsController : ControllerBase
     public async Task<IActionResult> Create([FromBody] CreateProductRequest request, CancellationToken ct)
     {
         var product = await _catalog.CreateProductAsync(request, ct);
-        return CreatedAtAction(nameof(Create), new { id = product.Id }, product);
+        return StatusCode(StatusCodes.Status201Created, product);
     }
 
     [HttpPut("{id:int}")]

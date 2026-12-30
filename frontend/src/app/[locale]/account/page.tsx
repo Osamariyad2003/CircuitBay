@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
+import { useClerk } from "@clerk/nextjs";
 import { useAuthStore } from "@/store/auth.store";
 
 const menuItems = {
@@ -25,7 +26,7 @@ export default function AccountPage() {
   const { locale } = useParams<{ locale: string }>();
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
-  const logout = useAuthStore((s) => s.logout);
+  const { signOut } = useClerk();
   const isAr = locale === "ar";
   const items = isAr ? menuItems.ar : menuItems.en;
 
@@ -52,7 +53,7 @@ export default function AccountPage() {
         </div>
         {user && (
           <button
-            onClick={async () => { await logout(); router.push(`/${locale}`); }}
+            onClick={() => signOut({ redirectUrl: `/${locale}` })}
             className="rounded-lg border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
           >
             {isAr ? "تسجيل الخروج" : "Sign Out"}

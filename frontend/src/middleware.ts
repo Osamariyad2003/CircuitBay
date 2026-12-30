@@ -1,5 +1,25 @@
+import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import { NextRequest, NextResponse } from "next/server";
 import { locales, defaultLocale } from "@/lib/i18n/config";
+
+const isPublicRoute = createRouteMatcher([
+  "/",
+  "/(en|ar)",
+  "/(en|ar)/auth/(.*)",
+  "/(en|ar)/products(.*)",
+  "/(en|ar)/search(.*)",
+  "/(en|ar)/about",
+  "/(en|ar)/contact",
+  "/(en|ar)/faq",
+  "/(en|ar)/shipping",
+  "/(en|ar)/returns",
+  "/(en|ar)/deals(.*)",
+  "/(en|ar)/compare(.*)",
+  "/(en|ar)/pc-builder(.*)",
+  "/(en|ar)/cart(.*)",
+  "/sso-callback(.*)",
+  "/api/(.*)",
+]);
 
 function getLocaleFromHeaders(request: NextRequest): string {
   const acceptLanguage = request.headers.get("accept-language");
@@ -21,30 +41,37 @@ function getLocaleFromHeaders(request: NextRequest): string {
   return defaultLocale;
 }
 
-export function middleware(request: NextRequest) {
+export default clerkMiddleware(async (auth, request) => {
   const { pathname } = request.nextUrl;
-
-  const pathnameHasLocale = locales.some(
-    (locale) => pathname.startsWith(`/${locale}/`) || pathname === `/${locale}`
-  );
-
-  if (pathnameHasLocale) return NextResponse.next();
 
   if (
     pathname.startsWith("/_next") ||
     pathname.startsWith("/api") ||
     pathname.startsWith("/admin") ||
+    pathname.startsWith("/sso-callback") ||
     pathname.includes(".")
   ) {
     return NextResponse.next();
   }
 
-  const locale = getLocaleFromHeaders(request);
-  const url = request.nextUrl.clone();
-  url.pathname = `/${locale}${pathname}`;
-  return NextResponse.redirect(url);
-}
+  const pathnameHasLocale = locales.some(
+    (locale) => pathname.startsWith(`/${locale}/`) || pathname === `/${locale}`
+  );
+
+  if (!pathnameHasLocale) {
+    const locale = getLocaleFromHeaders(request);
+    const url = request.nextUrl.clone();
+    url.pathname = `/${locale}${pathname}`;
+    return NextResponse.redirect(url);
+  }
+
+  if (!isPublicRoute(request)) {
+    await auth.protect();
+  }
+
+  return NextResponse.next();
+});
 
 export const config = {
-  matcher: ["/((?!_next|api|.*\\..*).*)"],
+  matcher: ["/((?!_next|.*\\..*).*)"],
 };

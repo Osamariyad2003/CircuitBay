@@ -9,12 +9,14 @@ import { useAuthStore } from "@/store/auth.store";
 import { useToastStore } from "@/store/toast.store";
 import { ordersApi, ApiError, type ShippingRate } from "@/lib/api/services";
 import { formatJod } from "@/lib/utils/format";
+import { MapPicker, type MapLocation } from "@/components/ui/map-picker";
 
-type PaymentMethod = "cod" | "cliq";
+type PaymentMethod = "cod" | "card" | "cliq";
 type Step = "shipping" | "payment" | "review" | "success";
 
 const PAYMENT_METHOD_MAP: Record<PaymentMethod, number> = {
   cod: 0,
+  card: 1,
   cliq: 2,
 };
 
@@ -355,6 +357,25 @@ export default function CheckoutPage() {
                   <input type="text" value={shipping.address} onChange={(e) => { setShipping({ ...shipping, address: e.target.value }); setShippingErrors((p) => ({ ...p, address: "" })); }} className={`mt-1 w-full rounded-lg border bg-zinc-50 px-3 py-2.5 text-sm transition-colors focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-100 dark:focus:bg-zinc-800 ${shippingErrors.address ? "border-red-500" : "border-zinc-300 dark:border-zinc-700"}`} placeholder={isAr ? "الشارع، المبنى، الطابق" : "Street, building, floor"} />
                   {shippingErrors.address && <p className="mt-1 text-xs text-red-500">{shippingErrors.address}</p>}
                 </div>
+
+                {/* Map picker */}
+                <div className="sm:col-span-2">
+                  <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-2">
+                    {isAr ? "حدد موقعك على الخريطة" : "Pin your location on the map"}
+                  </label>
+                  <MapPicker
+                    onChange={(loc: MapLocation) => {
+                      setShipping((prev) => ({
+                        ...prev,
+                        address: loc.street || loc.address || prev.address,
+                        city: loc.city || prev.city,
+                      }));
+                      setShippingErrors((p) => ({ ...p, address: "" }));
+                    }}
+                    height="250px"
+                    isAr={isAr}
+                  />
+                </div>
               </div>
               <button
                 onClick={() => { if (validateShipping()) setStep("payment"); }}
@@ -384,6 +405,12 @@ export default function CheckoutPage() {
                     label: isAr ? "الدفع عند الاستلام" : "Cash on Delivery",
                     desc: isAr ? `رسوم إضافية ${formatJod(2)}` : `Additional ${formatJod(2)} fee`,
                     badges: ["COD"],
+                  },
+                  {
+                    id: "card" as const,
+                    label: isAr ? "بطاقة ائتمان / Stripe" : "Credit / Debit Card (Stripe)",
+                    desc: isAr ? "Visa، Mastercard، الدفع الآمن عبر Stripe" : "Pay securely with Visa, Mastercard via Stripe",
+                    badges: ["Visa", "Mastercard", "Stripe"],
                   },
                   {
                     id: "cliq" as const,
@@ -510,6 +537,7 @@ export default function CheckoutPage() {
                 <div className="mt-3 rounded-lg bg-zinc-50 p-3 text-sm dark:bg-zinc-900">
                   <p className="font-medium text-zinc-900 dark:text-zinc-100">
                     {paymentMethod === "cod" && (isAr ? "💵 الدفع عند الاستلام" : "💵 Cash on Delivery")}
+                    {paymentMethod === "card" && (isAr ? "💳 بطاقة ائتمان / Visa (Stripe)" : "💳 Credit / Debit Card — Visa (Stripe)")}
                     {paymentMethod === "cliq" && "🏦 CliQ Bank Transfer"}
                   </p>
                 </div>

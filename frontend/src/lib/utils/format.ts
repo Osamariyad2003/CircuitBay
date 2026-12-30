@@ -1,4 +1,5 @@
-export function formatJod(amount: number): string {
+export function formatJod(amount: number | null | undefined): string {
+  if (amount == null) return "0.000 JOD";
   return `${amount.toFixed(3)} JOD`;
 }
 

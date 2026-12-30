@@ -103,9 +103,9 @@ export default function SearchPage() {
                 ) : (
                   <div className="flex h-full w-full items-center justify-center text-4xl text-zinc-300">📦</div>
                 )}
-                {product.compareAtPriceJod && product.compareAtPriceJod > product.minPriceJod && (
+                {product.compareAtPrice && product.compareAtPrice > product.minPrice && (
                   <span className="absolute start-2 top-2 rounded bg-red-500 px-1.5 py-0.5 text-xs font-bold text-white">
-                    -{Math.round(((product.compareAtPriceJod - product.minPriceJod) / product.compareAtPriceJod) * 100)}%
+                    -{Math.round(((product.compareAtPrice - product.minPrice) / product.compareAtPrice) * 100)}%
                   </span>
                 )}
               </div>
@@ -115,9 +115,9 @@ export default function SearchPage() {
                   {isAr ? product.nameAr : product.name}
                 </h3>
                 <div className="mt-2 flex items-center gap-2">
-                  <span className="text-base font-bold text-zinc-900 dark:text-zinc-50">{formatJod(product.minPriceJod)}</span>
-                  {product.compareAtPriceJod && product.compareAtPriceJod > product.minPriceJod && (
-                    <span className="text-sm text-zinc-400 line-through">{formatJod(product.compareAtPriceJod)}</span>
+                  <span className="text-base font-bold text-zinc-900 dark:text-zinc-50">{formatJod(product.minPrice)}</span>
+                  {product.compareAtPrice && product.compareAtPrice > product.minPrice && (
+                    <span className="text-sm text-zinc-400 line-through">{formatJod(product.compareAtPrice)}</span>
                   )}
                 </div>
                 {!product.inStock && (

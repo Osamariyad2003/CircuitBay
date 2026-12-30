@@ -64,6 +64,21 @@ public class OrderService : IOrderService
                 _logger.LogWarning("Checkout concurrency conflict (attempt {Attempt}), retrying...", attempt + 1);
                 _db.ChangeTracker.Clear();
             }
+            catch (DbUpdateException)
+            {
+                _db.ChangeTracker.Clear();
+                var racedOrder = await _db.Orders
+                    .FirstOrDefaultAsync(o => o.IdempotencyKey == idempotencyKey, ct);
+                if (racedOrder != null)
+                {
+                    return new CheckoutResponse(
+                        racedOrder.Id, racedOrder.OrderNumber,
+                        racedOrder.SubtotalJod, racedOrder.DiscountJod,
+                        racedOrder.ShippingJod, racedOrder.TotalJod,
+                        racedOrder.PaymentStatus.ToString(), racedOrder.Status.ToString(), null);
+                }
+                throw;
+            }
         }
 
         throw new ConflictException("Unable to complete checkout due to concurrent inventory changes. Please try again.");
@@ -266,17 +281,15 @@ public class OrderService : IOrderService
 
     public async Task ProcessPaymentWebhookAsync(PaymentWebhookRequest request, CancellationToken ct = default)
     {
-        if (request.Timestamp.HasValue)
-        {
-            var webhookTime = DateTimeOffset.FromUnixTimeSeconds(request.Timestamp.Value);
-            var drift = DateTimeOffset.UtcNow - webhookTime;
-            if (drift.Duration() > TimeSpan.FromMinutes(5))
-                throw new UnauthorizedAccessException("Webhook timestamp outside allowed window.");
-        }
+        if (!request.Timestamp.HasValue)
+            throw new UnauthorizedAccessException("Webhook timestamp is required.");
 
-        var sigPayload = request.Timestamp.HasValue
-            ? $"{request.OrderNumber}:{request.AmountJod}:{request.Status}:{request.Timestamp}"
-            : $"{request.OrderNumber}:{request.AmountJod}:{request.Status}";
+        var webhookTime = DateTimeOffset.FromUnixTimeSeconds(request.Timestamp.Value);
+        var drift = DateTimeOffset.UtcNow - webhookTime;
+        if (drift.Duration() > TimeSpan.FromMinutes(5))
+            throw new UnauthorizedAccessException("Webhook timestamp outside allowed window.");
+
+        var sigPayload = $"{request.OrderNumber}:{request.AmountJod}:{request.Status}:{request.Timestamp}";
         var expectedSig = ComputeHmac(sigPayload);
         if (!CryptographicOperations.FixedTimeEquals(
             Encoding.UTF8.GetBytes(expectedSig), Encoding.UTF8.GetBytes(request.Signature)))
@@ -289,12 +302,6 @@ public class OrderService : IOrderService
             .FirstOrDefaultAsync(o => o.OrderNumber == request.OrderNumber, ct)
             ?? throw new NotFoundException("Order", request.OrderNumber);
 
-        if (order.PaymentStatus == PaymentStatus.Paid)
-            return;
-
-        if (order.PaymentReference == request.PaymentReference)
-            return;
-
         var newStatus = request.Status.ToLowerInvariant() switch
         {
             "paid" or "success" or "approved" => PaymentStatus.Paid,
@@ -303,54 +310,80 @@ public class OrderService : IOrderService
             _ => PaymentStatus.Pending
         };
 
-        order.PaymentStatus = newStatus;
-        order.PaymentReference = request.PaymentReference;
+        if (order.PaymentStatus == PaymentStatus.Paid && newStatus != PaymentStatus.Refunded)
+            return;
 
-        if (newStatus == PaymentStatus.Paid)
+        if (order.PaymentStatus == PaymentStatus.Refunded)
+            return;
+
+        if (!string.IsNullOrEmpty(request.PaymentReference) && order.PaymentReference == request.PaymentReference)
+            return;
+
+        if (request.AmountJod != order.TotalJod)
+            throw new ConflictException($"Webhook amount mismatch: expected {order.TotalJod:F3} JOD, received {request.AmountJod:F3} JOD.");
+
+        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+        try
         {
-            order.Status = OrderStatus.Confirmed;
+            order.PaymentStatus = newStatus;
+            order.PaymentReference = request.PaymentReference;
 
-            var reservations = await _db.InventoryReservations
-                .Where(r => r.OrderId == order.Id && !r.IsConsumed)
-                .ToListAsync(ct);
-
-            foreach (var res in reservations)
+            if (newStatus == PaymentStatus.Paid)
             {
-                res.IsConsumed = true;
+                order.Status = OrderStatus.Confirmed;
 
-                var inv = await _db.InventoryItems
-                    .FirstOrDefaultAsync(i =>
-                        i.VariantId == res.VariantId && i.WarehouseId == res.WarehouseId, ct);
+                var reservations = await _db.InventoryReservations
+                    .Where(r => r.OrderId == order.Id && !r.IsConsumed)
+                    .ToListAsync(ct);
 
-                if (inv != null)
+                foreach (var res in reservations)
                 {
-                    inv.ReservedQty = Math.Max(0, inv.ReservedQty - res.Quantity);
-                    inv.OnHandQty -= res.Quantity;
+                    res.IsConsumed = true;
+
+                    var inv = await _db.InventoryItems
+                        .FirstOrDefaultAsync(i =>
+                            i.VariantId == res.VariantId && i.WarehouseId == res.WarehouseId, ct);
+
+                    if (inv != null)
+                    {
+                        inv.ReservedQty = Math.Max(0, inv.ReservedQty - res.Quantity);
+                        inv.OnHandQty = Math.Max(0, inv.OnHandQty - res.Quantity);
+                    }
                 }
             }
-        }
-        else if (newStatus == PaymentStatus.Failed)
-        {
-            order.Status = OrderStatus.Cancelled;
-
-            var reservations = await _db.InventoryReservations
-                .Where(r => r.OrderId == order.Id && !r.IsConsumed)
-                .ToListAsync(ct);
-
-            foreach (var res in reservations)
+            else if (newStatus == PaymentStatus.Failed)
             {
-                var inv = await _db.InventoryItems
-                    .FirstOrDefaultAsync(i =>
-                        i.VariantId == res.VariantId && i.WarehouseId == res.WarehouseId, ct);
+                order.Status = OrderStatus.Cancelled;
 
-                if (inv != null)
-                    inv.ReservedQty = Math.Max(0, inv.ReservedQty - res.Quantity);
+                var reservations = await _db.InventoryReservations
+                    .Where(r => r.OrderId == order.Id && !r.IsConsumed)
+                    .ToListAsync(ct);
 
-                _db.InventoryReservations.Remove(res);
+                foreach (var res in reservations)
+                {
+                    var inv = await _db.InventoryItems
+                        .FirstOrDefaultAsync(i =>
+                            i.VariantId == res.VariantId && i.WarehouseId == res.WarehouseId, ct);
+
+                    if (inv != null)
+                        inv.ReservedQty = Math.Max(0, inv.ReservedQty - res.Quantity);
+
+                    _db.InventoryReservations.Remove(res);
+                }
             }
-        }
+            else if (newStatus == PaymentStatus.Refunded)
+            {
+                order.Status = OrderStatus.Cancelled;
+            }
 
-        await _db.SaveChangesAsync(ct);
+            await _db.SaveChangesAsync(ct);
+            await transaction.CommitAsync(ct);
+        }
+        catch
+        {
+            await transaction.RollbackAsync(ct);
+            throw;
+        }
         _logger.LogInformation("Payment webhook processed for order {OrderNumber}: {Status}",
             request.OrderNumber, newStatus);
     }

@@ -1,4 +1,4 @@
-using System.Text;
+using System.Security.Claims;
 using CircuitBay.Api.Middleware;
 using CircuitBay.Infrastructure;
 using CircuitBay.Infrastructure.Persistence;
@@ -26,11 +26,9 @@ builder.Services.AddInfrastructure(builder.Configuration);
 // FluentValidation (scan Application assembly)
 builder.Services.AddValidatorsFromAssemblyContaining<CircuitBay.Application.Common.Interfaces.IAppDbContext>();
 
-// JWT Authentication
-var jwtSecret = builder.Configuration["JWT:Secret"]
-    ?? throw new InvalidOperationException("JWT:Secret is required.");
-var jwtIssuer = builder.Configuration["JWT:Issuer"] ?? "CircuitBay";
-var jwtAudience = builder.Configuration["JWT:Audience"] ?? "CircuitBay";
+// Clerk JWT Authentication (RS256 via JWKS)
+var clerkAuthority = builder.Configuration["Clerk:Authority"]
+    ?? throw new InvalidOperationException("Clerk:Authority is required.");
 
 builder.Services.AddAuthentication(options =>
 {
@@ -39,23 +37,29 @@ builder.Services.AddAuthentication(options =>
 })
 .AddJwtBearer(options =>
 {
+    options.Authority = clerkAuthority;
     options.TokenValidationParameters = new TokenValidationParameters
     {
         ValidateIssuer = true,
-        ValidateAudience = true,
+        ValidIssuer = clerkAuthority,
+        ValidateAudience = false,
         ValidateLifetime = true,
         ValidateIssuerSigningKey = true,
-        ValidIssuer = jwtIssuer,
-        ValidAudience = jwtAudience,
-        IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSecret)),
-        ClockSkew = TimeSpan.Zero
+        NameClaimType = ClaimTypes.NameIdentifier,
+        ClockSkew = TimeSpan.FromSeconds(30)
     };
 
     options.Events = new JwtBearerEvents
     {
-        OnMessageReceived = context =>
+        OnTokenValidated = context =>
         {
-            context.Token = context.Request.Cookies["access_token"];
+            var sub = context.Principal?.FindFirst("sub")?.Value
+                   ?? context.Principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            if (sub != null && context.Principal?.Identity is ClaimsIdentity identity)
+            {
+                if (!identity.HasClaim(c => c.Type == ClaimTypes.NameIdentifier))
+                    identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, sub));
+            }
             return Task.CompletedTask;
         }
     };

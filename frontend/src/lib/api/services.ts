@@ -1,45 +1,33 @@
 import { apiConfig } from "./config";
 
-let refreshPromise: Promise<void> | null = null;
+let _getToken: (() => Promise<string | null>) | null = null;
+
+export function setClerkTokenGetter(getter: () => Promise<string | null>) {
+  _getToken = getter;
+}
 
 async function rawFetch(path: string, options?: RequestInit): Promise<Response> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(options?.headers as Record<string, string>),
+  };
+
+  if (_getToken) {
+    const token = await _getToken();
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
+    }
+  }
+
   return fetch(`${apiConfig.baseUrl}${path}`, {
     ...options,
-    credentials: "include",
-    headers: {
-      "Content-Type": "application/json",
-      ...options?.headers,
-    },
+    headers,
     signal: options?.signal ?? AbortSignal.timeout(apiConfig.timeout),
   });
 }
 
-async function tryRefreshToken(): Promise<boolean> {
-  try {
-    const res = await rawFetch("/auth/refresh", { method: "POST" });
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
-
 async function request<T>(path: string, options?: RequestInit): Promise<T> {
-  let res = await rawFetch(path, options);
-
-  if (res.status === 401 && !path.startsWith("/auth/")) {
-    if (!refreshPromise) {
-      refreshPromise = tryRefreshToken().then((ok) => {
-        refreshPromise = null;
-        if (!ok) throw new ApiError(401, "Session expired", {});
-      });
-    }
-    try {
-      await refreshPromise;
-      res = await rawFetch(path, options);
-    } catch {
-      // refresh failed, fall through to error handling below
-    }
-  }
+  const res = await rawFetch(path, options);
 
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
@@ -66,25 +54,9 @@ export class ApiError extends Error {
   }
 }
 
-// Auth
+// Auth — Clerk handles login/register/logout; only profile endpoint remains
 export const authApi = {
-  register: (data: { email: string; password: string; fullName: string; phone?: string }) =>
-    request("/auth/register", { method: "POST", body: JSON.stringify(data) }),
-  login: (data: { email: string; password: string }) =>
-    request("/auth/login", { method: "POST", body: JSON.stringify(data) }),
-  logout: () => request("/auth/logout", { method: "POST" }),
-  refresh: () => request("/auth/refresh", { method: "POST" }),
   me: () => request<{ userId: string; email: string; fullName: string; phone?: string; preferredLocale: string; role: string }>("/auth/profile"),
-  forgotPassword: (email: string) =>
-    request<{ message: string; token?: string }>("/auth/forgot-password", { method: "POST", body: JSON.stringify({ email }) }),
-  resetPassword: (data: { email: string; token: string; newPassword: string }) =>
-    request<{ message: string }>("/auth/reset-password", { method: "POST", body: JSON.stringify(data) }),
-  verifyEmail: (data: { userId: string; token: string }) =>
-    request<{ message: string }>("/auth/verify-email", { method: "POST", body: JSON.stringify(data) }),
-  resendVerification: () =>
-    request<{ message: string; token?: string }>("/auth/resend-verification", { method: "POST" }),
-  changePassword: (data: { currentPassword: string; newPassword: string }) =>
-    request("/auth/change-password", { method: "POST", body: JSON.stringify(data) }),
 };
 
 // Catalog — matches backend ProductsController, CategoriesController, SearchController
@@ -98,8 +70,8 @@ export interface ProductCardDto {
   brandSlug: string;
   categoryName: string;
   categorySlug: string;
-  minPriceJod: number;
-  compareAtPriceJod: number | null;
+  minPrice: number;
+  compareAtPrice: number | null;
   inStock: boolean;
   isFeatured: boolean;
 }

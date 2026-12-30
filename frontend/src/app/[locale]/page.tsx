@@ -346,7 +346,7 @@ export default async function HomePage({
                   href={`/${locale}/products?category=${c.cat}`}
                   className="group relative overflow-hidden rounded-lg bg-zinc-100 dark:bg-zinc-800"
                 >
-                  <div className="aspect-square">
+                  <div className="relative aspect-square">
                     {catImg && (
                       <Image
                         src={catImg}
@@ -525,11 +525,11 @@ function ProductCard({
         </h3>
         <div className="mt-1 flex items-baseline gap-1.5">
           <span className="text-sm font-bold text-zinc-900 dark:text-zinc-100">
-            {p.minPrice.toFixed(2)} JOD
+            {(p.minPrice ?? 0).toFixed(3)} JOD
           </span>
           {p.compareAtPrice && (
             <span className="text-xs text-zinc-400 line-through">
-              {p.compareAtPrice.toFixed(2)}
+              {p.compareAtPrice.toFixed(3)}
             </span>
           )}
         </div>

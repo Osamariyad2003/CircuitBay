@@ -11,10 +11,31 @@ import { formatJod } from "@/lib/utils/format";
 export default function CartPage() {
   const { locale } = useParams<{ locale: string }>();
   const isAr = locale === "ar";
-  const { items, removeItem, updateQuantity, subtotalJod, totalItems, syncWithServer, syncing } = useCartStore();
+  const { items, addItem, removeItem, updateQuantity, subtotalJod, totalItems, syncWithServer, syncing } = useCartStore();
   const user = useAuthStore((s) => s.user);
 
   useEffect(() => {
+    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("demo") === "1" && items.length === 0) {
+      addItem({
+        variantId: 219,
+        productId: 219,
+        name: "DeepCool AK400 Digital SE CPU Air Cooler - White",
+        sku: "CC-DC-AK400-W",
+        priceJod: 45,
+        image: "https://image.citycenter.jo/cachewebp/catalog/002025/122025/ee5122025-550x400.webp",
+        quantity: 1,
+      });
+      addItem({
+        variantId: 222,
+        productId: 222,
+        name: "DeepCool LD360 360mm LCD Liquid Cooler - White",
+        sku: "CC-DC-LD360-W",
+        priceJod: 99,
+        image: "https://image.citycenter.jo/cachewebp/catalog/002026/42026/D21820265-550x400.webp",
+        quantity: 1,
+      });
+      return;
+    }
     if (user && items.length > 0) {
       syncWithServer();
     }

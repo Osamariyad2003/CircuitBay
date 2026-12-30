@@ -4,6 +4,7 @@ import { useParams } from "next/navigation";
 import { useState, useEffect } from "react";
 import { useAddressStore, type Address } from "@/store/addresses.store";
 import { useToastStore } from "@/store/toast.store";
+import { MapPicker, type MapLocation } from "@/components/ui/map-picker";
 
 export default function AddressesPage() {
   const { locale } = useParams<{ locale: string }>();
@@ -16,14 +17,25 @@ export default function AddressesPage() {
   const [mounted, setMounted] = useState(false);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ label: "", fullName: "", phone: "", street: "", city: "", country: "Jordan", isDefault: false });
+  const [mapLocation, setMapLocation] = useState<MapLocation | undefined>();
 
   useEffect(() => setMounted(true), []);
+
+  const handleMapChange = (loc: MapLocation) => {
+    setMapLocation(loc);
+    setForm((f) => ({
+      ...f,
+      street: loc.street || loc.address || f.street,
+      city: loc.city || f.city,
+    }));
+  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     addAddress(form);
     addToast(isAr ? "تمت إضافة العنوان" : "Address added", "success");
     setForm({ label: "", fullName: "", phone: "", street: "", city: "", country: "Jordan", isDefault: false });
+    setMapLocation(undefined);
     setShowForm(false);
   };
 
@@ -97,6 +109,20 @@ export default function AddressesPage() {
               required
             />
           </div>
+
+          {/* Map picker */}
+          <div>
+            <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-2">
+              {isAr ? "حدد موقعك على الخريطة" : "Pin your location on the map"}
+            </label>
+            <MapPicker
+              value={mapLocation}
+              onChange={handleMapChange}
+              height="300px"
+              isAr={isAr}
+            />
+          </div>
+
           <button type="submit" className="rounded-lg bg-blue-600 px-6 py-2.5 text-sm font-semibold text-white hover:bg-blue-700">
             {isAr ? "حفظ العنوان" : "Save Address"}
           </button>

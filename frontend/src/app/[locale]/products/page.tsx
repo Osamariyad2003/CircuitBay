@@ -204,8 +204,8 @@ export default function ProductsPage() {
             {products.map((product) => {
               const wishlisted = isInWishlist(product.id);
               const inCompare = compareIds.includes(product.id);
-              const discount = product.compareAtPriceJod
-                ? Math.round((1 - product.minPriceJod / product.compareAtPriceJod) * 100)
+              const discount = product.compareAtPrice
+                ? Math.round((1 - product.minPrice / product.compareAtPrice) * 100)
                 : 0;
 
               return (
@@ -226,7 +226,7 @@ export default function ProductsPage() {
                           removeFromWishlist(product.id);
                           addToast(isAr ? "تمت الإزالة من المفضلة" : "Removed from wishlist", "info");
                         } else {
-                          addToWishlist({ productId: product.id, name: product.name, nameAr: product.nameAr, slug: product.slug, priceJod: product.minPriceJod, image: product.mainImageUrl || "", brand: product.brandName });
+                          addToWishlist({ productId: product.id, name: product.name, nameAr: product.nameAr, slug: product.slug, priceJod: product.minPrice, image: product.mainImageUrl || "", brand: product.brandName });
                           addToast(isAr ? "تمت الإضافة للمفضلة" : "Added to wishlist", "success");
                         }
                       }}
@@ -278,11 +278,11 @@ export default function ProductsPage() {
                       </h3>
                       <div className="mt-2 flex items-center gap-2">
                         <span className={`font-bold text-zinc-900 dark:text-zinc-50 ${viewMode === "list" ? "text-xl" : "text-lg"}`}>
-                          {formatJod(product.minPriceJod)}
+                          {formatJod(product.minPrice)}
                         </span>
-                        {product.compareAtPriceJod && (
+                        {product.compareAtPrice && (
                           <span className="text-sm text-zinc-400 line-through">
-                            {formatJod(product.compareAtPriceJod)}
+                            {formatJod(product.compareAtPrice)}
                           </span>
                         )}
                       </div>
@@ -291,7 +291,7 @@ export default function ProductsPage() {
 
                   <button
                     onClick={() => {
-                      addItem({ variantId: product.id, productId: product.id, name: isAr ? product.nameAr : product.name, sku: product.slug, priceJod: product.minPriceJod, image: product.mainImageUrl || "", quantity: 1 });
+                      addItem({ variantId: product.id, productId: product.id, name: isAr ? product.nameAr : product.name, sku: product.slug, priceJod: product.minPrice, image: product.mainImageUrl || "", quantity: 1 });
                       addToast(isAr ? "تمت الإضافة للسلة" : "Added to cart", "success");
                     }}
                     disabled={!product.inStock}
