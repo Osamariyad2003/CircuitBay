@@ -17,6 +17,12 @@ interface BuilderProduct {
   slug: string;
   category: string;
   categoryName?: string;
+  // Only the built-in fallback catalog has these; the product list API does not map them
+  shortSpec?: string;
+  shortSpecAr?: string;
+  rating?: number;
+  reviewCount?: number;
+  stock?: number;
 }
 
 interface SlotDef {
@@ -157,6 +163,11 @@ export default function PcBuilderPage() {
       image: p.image,
       slug: p.slug,
       category: p.category,
+      shortSpec: p.shortSpec,
+      shortSpecAr: p.shortSpecAr,
+      rating: p.rating,
+      reviewCount: p.reviewCount,
+      stock: p.stock,
     }))
   );
 
@@ -307,9 +318,13 @@ export default function PcBuilderPage() {
                             <p className="truncate text-xs text-zinc-500">{isAr ? p.shortSpecAr : p.shortSpec}</p>
                           )}
                           <div className="mt-0.5 flex items-center gap-1">
-                            <span className="text-xs text-yellow-500">{"★".repeat(Math.floor(p.rating))}</span>
-                            <span className="text-xs text-zinc-400">({p.reviewCount})</span>
-                            {p.stock <= 5 && p.stock > 0 && (
+                            {p.rating !== undefined && (
+                              <>
+                                <span className="text-xs text-yellow-500">{"★".repeat(Math.floor(p.rating))}</span>
+                                <span className="text-xs text-zinc-400">({p.reviewCount})</span>
+                              </>
+                            )}
+                            {p.stock !== undefined && p.stock <= 5 && p.stock > 0 && (
                               <span className="text-xs text-orange-500">{isAr ? `متبقي ${p.stock}` : `Only ${p.stock} left`}</span>
                             )}
                             {p.stock === 0 && (

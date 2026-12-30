@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { locales, localeDirection, type Locale } from "@/lib/i18n/config";
 import { LocaleHtmlAttributes } from "./locale-html-attributes";
@@ -38,7 +39,10 @@ export default async function LocaleLayout({
       </div>
       <Footer locale={locale} />
       <ToastContainer />
-      <WhatsAppButton />
+      {/* useParams suspends on routes like /products/[slug] */}
+      <Suspense>
+        <WhatsAppButton />
+      </Suspense>
     </>
   );
 }
