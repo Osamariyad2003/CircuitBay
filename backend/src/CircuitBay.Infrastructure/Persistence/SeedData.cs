@@ -559,7 +559,7 @@ public static class SeedData
         foreach (var slug in new[] { "samsung-odyssey-oled-g9-49", "cc-power-9070-108", "logitech-g512x-98-tmr" })
         {
             var prod = products.First(p => p.product.Slug == slug).product;
-            db.WishlistItems.Add(new WishlistItem { UserId = customer.Id, ProductId = prod.Id });
+            db.WishlistItems.Add(new WishlistItem { UserId = customer!.Id, ProductId = prod.Id });
         }
         await db.SaveChangesAsync();
 
@@ -611,21 +611,9 @@ public static class SeedData
         });
         await db.SaveChangesAsync();
 
-        // ── Additional Product Images (multiple angles) ─────────────────
-        foreach (var (product, _, _, _, image, _, _, _) in products)
-        {
-            if (!string.IsNullOrEmpty(image))
-            {
-                db.ProductImages.Add(new ProductImage
-                {
-                    ProductId = product.Id,
-                    Url = image.Replace("-550x400", "-800x600"),
-                    AltText = product.Name + " - Side View",
-                    SortOrder = 2
-                });
-            }
-        }
-        await db.SaveChangesAsync();
+        // ── Additional Product Images note ──────────────────────────────
+        // Note: Do NOT fabricate "-800x600" variants of citycenter.jo URLs — those return 404.
+        // Only verified image URLs should be inserted into ProductImages.
 
         // ── Sample Addresses ─────────────────────────────────────────────
         db.Addresses.AddRange(
@@ -642,7 +630,7 @@ public static class SeedData
             },
             new Address
             {
-                UserId = customer?.Id,
+                UserId = customer!.Id,
                 Label = "Office",
                 FullName = "Ahmad Test",
                 Phone = "+962791234567",
@@ -878,7 +866,7 @@ public static class SeedData
         // ── Customer Devices (from delivered orders) ─────────────────────
         var device1 = new CustomerDevice
         {
-            UserId = customer?.Id,
+            UserId = customer!.Id,
             OrderItemId = (await db.OrderItems.FirstAsync(oi => oi.OrderId == order1.Id)).Id,
             ProductId = products.First(p => p.product.Slug == "lenovo-thinkpad-e16-gen4").product.Id,
             SerialNumber = "SN-LNV-E16-20260101",
@@ -893,7 +881,7 @@ public static class SeedData
         // ── RMA Request ──────────────────────────────────────────────────
         db.Set<RmaRequest>().Add(new RmaRequest
         {
-            UserId = customer?.Id,
+            UserId = customer!.Id,
             DeviceId = device1.Id,
             RmaNumber = "RMA-2026-0001",
             Reason = "Dead pixels on display",

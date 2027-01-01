@@ -7,6 +7,7 @@ using CircuitBay.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 
@@ -33,8 +34,10 @@ public class OrderService : IOrderService
     {
         _db = db;
         _logger = logger;
-        _webhookSecret = config["Payment:WebhookSecret"]
-            ?? throw new InvalidOperationException("Payment:WebhookSecret configuration is required.");
+        var secret = config["Payment:WebhookSecret"];
+        if (string.IsNullOrWhiteSpace(secret) || secret == "SET_VIA_ENV_OR_USER_SECRETS")
+            throw new InvalidOperationException("Payment:WebhookSecret configuration is required and must not be a placeholder.");
+        _webhookSecret = secret;
     }
 
     private const int MaxConcurrencyRetries = 3;
@@ -50,7 +53,7 @@ public class OrderService : IOrderService
                 existingOrder.Id, existingOrder.OrderNumber,
                 existingOrder.SubtotalJod, existingOrder.DiscountJod,
                 existingOrder.ShippingJod, existingOrder.TotalJod,
-                existingOrder.PaymentStatus.ToString(), existingOrder.Status.ToString(), null);
+                existingOrder.PaymentStatus.ToString(), existingOrder.Status.ToString(), null, existingOrder.CodFeeJod);
         }
 
         for (int attempt = 0; attempt < MaxConcurrencyRetries; attempt++)
@@ -64,7 +67,7 @@ public class OrderService : IOrderService
                 _logger.LogWarning("Checkout concurrency conflict (attempt {Attempt}), retrying...", attempt + 1);
                 _db.ChangeTracker.Clear();
             }
-            catch (DbUpdateException)
+            catch (DbUpdateException ex)
             {
                 _db.ChangeTracker.Clear();
                 var racedOrder = await _db.Orders
@@ -75,7 +78,12 @@ public class OrderService : IOrderService
                         racedOrder.Id, racedOrder.OrderNumber,
                         racedOrder.SubtotalJod, racedOrder.DiscountJod,
                         racedOrder.ShippingJod, racedOrder.TotalJod,
-                        racedOrder.PaymentStatus.ToString(), racedOrder.Status.ToString(), null);
+                        racedOrder.PaymentStatus.ToString(), racedOrder.Status.ToString(), null, racedOrder.CodFeeJod);
+                }
+                if (attempt < MaxConcurrencyRetries - 1 && ex.InnerException?.Message.Contains("OrderNumber", StringComparison.OrdinalIgnoreCase) == true)
+                {
+                    _logger.LogWarning("Order number collision (attempt {Attempt}), retrying...", attempt + 1);
+                    continue;
                 }
                 throw;
             }
@@ -95,21 +103,38 @@ public class OrderService : IOrderService
         {
             var variantIds = request.Items.Select(i => i.VariantId).Distinct().ToList();
             var variants = await _db.ProductVariants
-                .Include(v => v.Product)
+                .Include(v => v.Product).ThenInclude(p => p.OptionGroups).ThenInclude(g => g.Values)
                 .Include(v => v.InventoryItems)
-                .Where(v => variantIds.Contains(v.Id))
+                .Where(v => variantIds.Contains(v.Id) && v.Product.IsActive)
                 .ToListAsync(ct);
 
             var orderItems = new List<OrderItem>();
             decimal subtotal = 0m;
             var reservations = new List<InventoryReservation>();
+            var isCod = request.PaymentMethod == PaymentMethod.CashOnDelivery;
 
             foreach (var lineItem in request.Items)
             {
                 var variant = variants.FirstOrDefault(v => v.Id == lineItem.VariantId)
                     ?? throw new NotFoundException("ProductVariant", lineItem.VariantId);
 
-                var serverPrice = variant.PriceJod;
+                // Include server-verified option price adjustments when labels match
+                decimal optionsAdjustment = 0m;
+                if (!string.IsNullOrWhiteSpace(lineItem.SelectedOptions))
+                {
+                    var requestedLabels = lineItem.SelectedOptions
+                        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                        .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+                    foreach (var group in variant.Product.OptionGroups)
+                    {
+                        var matched = group.Values.FirstOrDefault(val => requestedLabels.Contains(val.Label) || requestedLabels.Contains(val.LabelAr));
+                        if (matched != null)
+                            optionsAdjustment += matched.PriceAdjustmentJod;
+                    }
+                }
+
+                var serverPrice = variant.PriceJod + optionsAdjustment;
                 var lineTotal = serverPrice * lineItem.Quantity;
                 subtotal += lineTotal;
 
@@ -131,26 +156,33 @@ public class OrderService : IOrderService
                     var available = inv.AvailableQty;
                     if (available <= 0) continue;
 
-                    var reserveQty = Math.Min(remaining, available);
-                    inv.ReservedQty += reserveQty;
-                    remaining -= reserveQty;
-
-                    reservations.Add(new InventoryReservation
+                    var takeQty = Math.Min(remaining, available);
+                    if (isCod)
                     {
-                        VariantId = variant.Id,
-                        WarehouseId = inv.WarehouseId,
-                        Quantity = reserveQty,
-                        ExpiresAt = DateTime.UtcNow.AddMinutes(15),
-                        IsConsumed = false
-                    });
+                        // COD orders never receive a payment webhook; commit stock immediately so cleanup never releases it.
+                        inv.OnHandQty -= takeQty;
+                    }
+                    else
+                    {
+                        inv.ReservedQty += takeQty;
+                        reservations.Add(new InventoryReservation
+                        {
+                            VariantId = variant.Id,
+                            WarehouseId = inv.WarehouseId,
+                            Quantity = takeQty,
+                            ExpiresAt = DateTime.UtcNow.AddMinutes(15),
+                            IsConsumed = false
+                        });
+                    }
+                    remaining -= takeQty;
 
                     _db.InventoryTransactions.Add(new InventoryTransaction
                     {
                         VariantId = variant.Id,
                         WarehouseId = inv.WarehouseId,
                         Type = InventoryTransactionType.Sale,
-                        QuantityChange = -reserveQty,
-                        Reference = $"Checkout reservation",
+                        QuantityChange = -takeQty,
+                        Reference = isCod ? "COD checkout" : "Checkout reservation",
                         Notes = $"IdempotencyKey: {idempotencyKey}"
                     });
                 }
@@ -160,11 +192,13 @@ public class OrderService : IOrderService
             }
 
             decimal discountJod = 0m;
+            string? normalizedCoupon = null;
             if (!string.IsNullOrWhiteSpace(request.CouponCode))
             {
+                normalizedCoupon = request.CouponCode.Trim().ToUpperInvariant();
                 var coupon = await _db.Set<Coupon>()
                     .FirstOrDefaultAsync(c =>
-                        c.Code == request.CouponCode &&
+                        c.Code.ToUpper() == normalizedCoupon &&
                         c.IsActive &&
                         (c.ExpiresAt == null || c.ExpiresAt > DateTime.UtcNow), ct);
 
@@ -181,23 +215,23 @@ public class OrderService : IOrderService
                 }
                 else
                 {
-                        discountJod = coupon.IsPercentage
-                            ? subtotal * coupon.Value / 100m
-                            : coupon.Value;
+                    discountJod = coupon.IsPercentage
+                        ? subtotal * coupon.Value / 100m
+                        : coupon.Value;
 
-                        if (coupon.MaxDiscountJod.HasValue)
-                            discountJod = Math.Min(discountJod, coupon.MaxDiscountJod.Value);
+                    if (coupon.MaxDiscountJod.HasValue)
+                        discountJod = Math.Min(discountJod, coupon.MaxDiscountJod.Value);
 
-                        discountJod = Math.Min(discountJod, subtotal);
-                        discountJod = Math.Round(discountJod, 3);
+                    discountJod = Math.Min(discountJod, subtotal);
+                    discountJod = Math.Round(discountJod, 3);
 
-                        coupon.UsedCount++;
-                    }
+                    coupon.UsedCount++;
+                }
             }
 
             var afterDiscount = subtotal - discountJod;
             var shippingJod = CalculateShipping(request.DeliveryZone, afterDiscount);
-            var codFee = request.PaymentMethod == PaymentMethod.CashOnDelivery ? CodFeeJod : 0m;
+            var codFee = isCod ? CodFeeJod : 0m;
             var totalJod = afterDiscount + shippingJod + codFee;
 
             var orderNumber = GenerateOrderNumber();
@@ -208,23 +242,21 @@ public class OrderService : IOrderService
                 IdempotencyKey = idempotencyKey,
                 UserId = userId,
                 CustomerName = request.CustomerName.Trim(),
-                Email = request.Email,
-                Phone = request.Phone,
-                Address = request.Address,
-                City = request.City,
-                Notes = request.Notes,
+                Email = request.Email.Trim(),
+                Phone = request.Phone.Trim(),
+                Address = request.Address.Trim(),
+                City = request.City?.Trim(),
+                Notes = request.Notes?.Trim(),
                 DeliveryZone = request.DeliveryZone,
                 PaymentMethod = request.PaymentMethod,
-                PaymentStatus = request.PaymentMethod == PaymentMethod.CashOnDelivery
-                    ? PaymentStatus.Pending
-                    : PaymentStatus.Pending,
-                Status = OrderStatus.Pending,
+                PaymentStatus = PaymentStatus.Pending,
+                Status = isCod ? OrderStatus.Confirmed : OrderStatus.Pending,
                 SubtotalJod = subtotal,
                 DiscountJod = discountJod,
                 ShippingJod = shippingJod,
                 CodFeeJod = codFee,
                 TotalJod = totalJod,
-                CouponCode = request.CouponCode,
+                CouponCode = normalizedCoupon,
                 Items = orderItems
             };
 
@@ -236,7 +268,8 @@ public class OrderService : IOrderService
                 res.OrderId = order.Id;
                 _db.InventoryReservations.Add(res);
             }
-            await _db.SaveChangesAsync(ct);
+            if (reservations.Count > 0)
+                await _db.SaveChangesAsync(ct);
 
             await transaction.CommitAsync(ct);
 
@@ -245,7 +278,7 @@ public class OrderService : IOrderService
             return new CheckoutResponse(
                 order.Id, order.OrderNumber,
                 subtotal, discountJod, shippingJod, totalJod,
-                order.PaymentStatus.ToString(), order.Status.ToString(), null);
+                order.PaymentStatus.ToString(), order.Status.ToString(), null, codFee);
         }
         catch
         {
@@ -255,15 +288,15 @@ public class OrderService : IOrderService
         }); // end strategy.ExecuteAsync
     }
 
-    public async Task<OrderDetailDto> GetOrderAsync(int orderId, string? userId, CancellationToken ct = default)
+    public async Task<OrderDetailDto> GetOrderAsync(int orderId, string? userId, bool isAdmin = false, CancellationToken ct = default)
     {
         var order = await _db.Orders
             .Include(o => o.Items).ThenInclude(i => i.Variant).ThenInclude(v => v.Product)
             .FirstOrDefaultAsync(o => o.Id == orderId, ct)
             ?? throw new NotFoundException("Order", orderId);
 
-        if (order.UserId != userId)
-            throw new UnauthorizedAccessException("Cannot access this order.");
+        if (!isAdmin && order.UserId != userId)
+            throw new ForbiddenException("Cannot access this order.");
 
         return MapOrderDetail(order);
     }
@@ -281,6 +314,9 @@ public class OrderService : IOrderService
 
     public async Task ProcessPaymentWebhookAsync(PaymentWebhookRequest request, CancellationToken ct = default)
     {
+        if (string.IsNullOrWhiteSpace(request.Signature))
+            throw new UnauthorizedAccessException("Webhook signature is required.");
+
         if (!request.Timestamp.HasValue)
             throw new UnauthorizedAccessException("Webhook timestamp is required.");
 
@@ -289,7 +325,8 @@ public class OrderService : IOrderService
         if (drift.Duration() > TimeSpan.FromMinutes(5))
             throw new UnauthorizedAccessException("Webhook timestamp outside allowed window.");
 
-        var sigPayload = $"{request.OrderNumber}:{request.AmountJod}:{request.Status}:{request.Timestamp}";
+        var formattedAmount = request.AmountJod.ToString("F3", CultureInfo.InvariantCulture);
+        var sigPayload = $"{request.OrderNumber}:{formattedAmount}:{request.Status}:{request.Timestamp}";
         var expectedSig = ComputeHmac(sigPayload);
         if (!CryptographicOperations.FixedTimeEquals(
             Encoding.UTF8.GetBytes(expectedSig), Encoding.UTF8.GetBytes(request.Signature)))
@@ -297,95 +334,220 @@ public class OrderService : IOrderService
             throw new UnauthorizedAccessException("Invalid webhook signature.");
         }
 
-        var order = await _db.Orders
-            .Include(o => o.Items)
-            .FirstOrDefaultAsync(o => o.OrderNumber == request.OrderNumber, ct)
-            ?? throw new NotFoundException("Order", request.OrderNumber);
-
-        var newStatus = request.Status.ToLowerInvariant() switch
+        var strategy = _db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
         {
-            "paid" or "success" or "approved" => PaymentStatus.Paid,
-            "failed" or "declined" => PaymentStatus.Failed,
-            "refunded" => PaymentStatus.Refunded,
-            _ => PaymentStatus.Pending
-        };
-
-        if (order.PaymentStatus == PaymentStatus.Paid && newStatus != PaymentStatus.Refunded)
-            return;
-
-        if (order.PaymentStatus == PaymentStatus.Refunded)
-            return;
-
-        if (!string.IsNullOrEmpty(request.PaymentReference) && order.PaymentReference == request.PaymentReference)
-            return;
-
-        if (request.AmountJod != order.TotalJod)
-            throw new ConflictException($"Webhook amount mismatch: expected {order.TotalJod:F3} JOD, received {request.AmountJod:F3} JOD.");
-
-        await using var transaction = await _db.Database.BeginTransactionAsync(ct);
-        try
-        {
-            order.PaymentStatus = newStatus;
-            order.PaymentReference = request.PaymentReference;
-
-            if (newStatus == PaymentStatus.Paid)
+            await using var transaction = await _db.Database.BeginTransactionAsync(ct);
+            try
             {
-                order.Status = OrderStatus.Confirmed;
-
-                var reservations = await _db.InventoryReservations
-                    .Where(r => r.OrderId == order.Id && !r.IsConsumed)
-                    .ToListAsync(ct);
-
-                foreach (var res in reservations)
+                Order? order;
+                if (_db.Database.IsNpgsql())
                 {
-                    res.IsConsumed = true;
+                    order = await _db.Orders
+                        .FromSqlInterpolated($"SELECT * FROM \"Orders\" WHERE \"OrderNumber\" = {request.OrderNumber} FOR UPDATE")
+                        .Include(o => o.Items)
+                        .FirstOrDefaultAsync(ct);
+                }
+                else
+                {
+                    order = await _db.Orders
+                        .Include(o => o.Items)
+                        .FirstOrDefaultAsync(o => o.OrderNumber == request.OrderNumber, ct);
+                }
 
-                    var inv = await _db.InventoryItems
-                        .FirstOrDefaultAsync(i =>
-                            i.VariantId == res.VariantId && i.WarehouseId == res.WarehouseId, ct);
+                if (order == null)
+                    throw new NotFoundException("Order", request.OrderNumber);
 
-                    if (inv != null)
+                var newStatus = request.Status.ToLowerInvariant() switch
+                {
+                    "paid" or "success" or "approved" => PaymentStatus.Paid,
+                    "failed" or "declined" => PaymentStatus.Failed,
+                    "refunded" => PaymentStatus.Refunded,
+                    _ => PaymentStatus.Pending
+                };
+
+                if (order.PaymentStatus == PaymentStatus.Paid && newStatus != PaymentStatus.Refunded)
+                {
+                    await transaction.CommitAsync(ct);
+                    return;
+                }
+
+                if (order.PaymentStatus == PaymentStatus.Refunded)
+                {
+                    await transaction.CommitAsync(ct);
+                    return;
+                }
+
+                if (!string.IsNullOrEmpty(request.PaymentReference))
+                {
+                    if (order.PaymentReference == request.PaymentReference)
                     {
-                        inv.ReservedQty = Math.Max(0, inv.ReservedQty - res.Quantity);
-                        inv.OnHandQty = Math.Max(0, inv.OnHandQty - res.Quantity);
+                        await transaction.CommitAsync(ct);
+                        return;
+                    }
+
+                    var refUsedElsewhere = await _db.Orders
+                        .AnyAsync(o => o.Id != order.Id && o.PaymentReference == request.PaymentReference, ct);
+                    if (refUsedElsewhere)
+                        throw new ConflictException("Payment reference has already been used for another order.");
+                }
+
+                if (request.AmountJod != order.TotalJod)
+                    throw new ConflictException($"Webhook amount mismatch: expected {order.TotalJod:F3} JOD, received {request.AmountJod:F3} JOD.");
+
+                if (newStatus == PaymentStatus.Refunded && order.PaymentStatus != PaymentStatus.Paid)
+                    throw new ConflictException("Cannot refund an order that has not been paid.");
+
+                order.PaymentStatus = newStatus;
+                order.PaymentReference = request.PaymentReference;
+
+                if (newStatus == PaymentStatus.Paid)
+                {
+                    order.Status = OrderStatus.Confirmed;
+
+                    var reservations = await _db.InventoryReservations
+                        .Where(r => r.OrderId == order.Id && !r.IsConsumed)
+                        .ToListAsync(ct);
+
+                    if (reservations.Count > 0)
+                    {
+                        foreach (var res in reservations)
+                        {
+                            res.IsConsumed = true;
+
+                            var inv = await _db.InventoryItems
+                                .FirstOrDefaultAsync(i =>
+                                    i.VariantId == res.VariantId && i.WarehouseId == res.WarehouseId, ct);
+
+                            if (inv != null)
+                            {
+                                inv.ReservedQty = Math.Max(0, inv.ReservedQty - res.Quantity);
+                                inv.OnHandQty = Math.Max(0, inv.OnHandQty - res.Quantity);
+                            }
+
+                            _db.InventoryTransactions.Add(new InventoryTransaction
+                            {
+                                VariantId = res.VariantId,
+                                WarehouseId = res.WarehouseId,
+                                Type = InventoryTransactionType.Sale,
+                                QuantityChange = -res.Quantity,
+                                Reference = $"Payment confirmed: {order.OrderNumber}",
+                                Notes = request.PaymentReference
+                            });
+                        }
+                    }
+                    else
+                    {
+                        // Reservation already expired — re-verify & deduct stock directly instead of silently ghost-confirming.
+                        foreach (var item in order.Items)
+                        {
+                            var remaining = item.Quantity;
+                            var inventories = await _db.InventoryItems
+                                .Where(i => i.VariantId == item.VariantId)
+                                .OrderByDescending(i => i.OnHandQty - i.ReservedQty)
+                                .ToListAsync(ct);
+
+                            foreach (var inv in inventories)
+                            {
+                                if (remaining <= 0) break;
+                                var available = inv.AvailableQty;
+                                if (available <= 0) continue;
+                                var take = Math.Min(remaining, available);
+                                inv.OnHandQty -= take;
+                                remaining -= take;
+
+                                _db.InventoryTransactions.Add(new InventoryTransaction
+                                {
+                                    VariantId = item.VariantId,
+                                    WarehouseId = inv.WarehouseId,
+                                    Type = InventoryTransactionType.Sale,
+                                    QuantityChange = -take,
+                                    Reference = $"Late payment confirmed: {order.OrderNumber}",
+                                    Notes = request.PaymentReference
+                                });
+                            }
+
+                            if (remaining > 0)
+                                throw new ConflictException($"Reservation expired and insufficient stock remains for order {order.OrderNumber}. Manual refund required.");
+                        }
                     }
                 }
-            }
-            else if (newStatus == PaymentStatus.Failed)
-            {
-                order.Status = OrderStatus.Cancelled;
-
-                var reservations = await _db.InventoryReservations
-                    .Where(r => r.OrderId == order.Id && !r.IsConsumed)
-                    .ToListAsync(ct);
-
-                foreach (var res in reservations)
+                else if (newStatus == PaymentStatus.Failed)
                 {
-                    var inv = await _db.InventoryItems
-                        .FirstOrDefaultAsync(i =>
-                            i.VariantId == res.VariantId && i.WarehouseId == res.WarehouseId, ct);
+                    order.Status = OrderStatus.Cancelled;
 
-                    if (inv != null)
-                        inv.ReservedQty = Math.Max(0, inv.ReservedQty - res.Quantity);
+                    var reservations = await _db.InventoryReservations
+                        .Where(r => r.OrderId == order.Id && !r.IsConsumed)
+                        .ToListAsync(ct);
 
-                    _db.InventoryReservations.Remove(res);
+                    foreach (var res in reservations)
+                    {
+                        var inv = await _db.InventoryItems
+                            .FirstOrDefaultAsync(i =>
+                                i.VariantId == res.VariantId && i.WarehouseId == res.WarehouseId, ct);
+
+                        if (inv != null)
+                            inv.ReservedQty = Math.Max(0, inv.ReservedQty - res.Quantity);
+
+                        _db.InventoryTransactions.Add(new InventoryTransaction
+                        {
+                            VariantId = res.VariantId,
+                            WarehouseId = res.WarehouseId,
+                            Type = InventoryTransactionType.Adjustment,
+                            QuantityChange = res.Quantity,
+                            Reference = $"Payment failed release: {order.OrderNumber}",
+                            Notes = request.PaymentReference
+                        });
+
+                        _db.InventoryReservations.Remove(res);
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(order.CouponCode))
+                    {
+                        var coupon = await _db.Coupons.FirstOrDefaultAsync(c => c.Code == order.CouponCode, ct);
+                        if (coupon != null && coupon.UsedCount > 0)
+                            coupon.UsedCount--;
+                    }
                 }
-            }
-            else if (newStatus == PaymentStatus.Refunded)
-            {
-                order.Status = OrderStatus.Cancelled;
-            }
+                else if (newStatus == PaymentStatus.Refunded)
+                {
+                    order.Status = OrderStatus.Refunded;
 
-            await _db.SaveChangesAsync(ct);
-            await transaction.CommitAsync(ct);
-        }
-        catch
-        {
-            await transaction.RollbackAsync(ct);
-            throw;
-        }
-        _logger.LogInformation("Payment webhook processed for order {OrderNumber}: {Status}",
-            request.OrderNumber, newStatus);
+                    foreach (var item in order.Items)
+                    {
+                        var inv = await _db.InventoryItems
+                            .Where(i => i.VariantId == item.VariantId)
+                            .OrderByDescending(i => i.OnHandQty)
+                            .FirstOrDefaultAsync(ct);
+
+                        if (inv != null)
+                        {
+                            inv.OnHandQty += item.Quantity;
+                            _db.InventoryTransactions.Add(new InventoryTransaction
+                            {
+                                VariantId = item.VariantId,
+                                WarehouseId = inv.WarehouseId,
+                                Type = InventoryTransactionType.Return,
+                                QuantityChange = item.Quantity,
+                                Reference = $"Refund restock: {order.OrderNumber}",
+                                Notes = request.PaymentReference
+                            });
+                        }
+                    }
+                }
+
+                await _db.SaveChangesAsync(ct);
+                await transaction.CommitAsync(ct);
+
+                _logger.LogInformation("Payment webhook processed for order {OrderNumber}: {Status}",
+                    request.OrderNumber, newStatus);
+            }
+            catch
+            {
+                await transaction.RollbackAsync(ct);
+                throw;
+            }
+        });
     }
 
     public Task<List<ShippingQuoteDto>> GetShippingRatesAsync(decimal subtotalJod, CancellationToken ct = default)
@@ -433,6 +595,7 @@ public class OrderService : IOrderService
             order.Items.Select(i => new OrderItemDetailDto(
                 i.VariantId, i.Variant.Sku, i.Variant.Product.Name,
                 i.Variant.VariantLabel, i.Quantity, i.UnitPriceJod,
-                i.LineTotalJod, i.SerialNumber)).ToList());
+                i.LineTotalJod, i.SerialNumber)).ToList(),
+            order.CodFeeJod);
     }
 }

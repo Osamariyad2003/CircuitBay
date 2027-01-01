@@ -15,11 +15,19 @@ public class AlertService : IAlertService
 
     public async Task<AlertResponse> CreateStockAlertAsync(CreateStockAlertRequest request, string? userId, CancellationToken ct = default)
     {
+        if (string.IsNullOrWhiteSpace(request.Email))
+            throw new BadRequestException("Email is required.");
+
+        var normalizedEmail = request.Email.Trim().ToLowerInvariant();
         var variant = await _db.ProductVariants.FindAsync([request.VariantId], ct)
             ?? throw new NotFoundException("ProductVariant", request.VariantId);
 
         var existing = await _db.Set<StockAlert>()
-            .FirstOrDefaultAsync(a => a.VariantId == request.VariantId && a.Email == request.Email && !a.IsTriggered, ct);
+            .FirstOrDefaultAsync(a =>
+                a.VariantId == request.VariantId &&
+                a.UserId == userId &&
+                a.Email == normalizedEmail &&
+                !a.IsTriggered, ct);
 
         if (existing != null)
             return new AlertResponse(existing.Id, "Restock", existing.VariantId, existing.Email, existing.IsTriggered, existing.CreatedAt);
@@ -28,7 +36,7 @@ public class AlertService : IAlertService
         {
             VariantId = request.VariantId,
             UserId = userId,
-            Email = request.Email,
+            Email = normalizedEmail,
             IsTriggered = false
         };
 
@@ -40,14 +48,34 @@ public class AlertService : IAlertService
 
     public async Task<AlertResponse> CreatePriceAlertAsync(CreatePriceAlertRequest request, string? userId, CancellationToken ct = default)
     {
+        if (string.IsNullOrWhiteSpace(request.Email))
+            throw new BadRequestException("Email is required.");
+        if (request.TargetPriceJod <= 0)
+            throw new BadRequestException("Target price must be greater than zero.");
+
+        var normalizedEmail = request.Email.Trim().ToLowerInvariant();
         var variant = await _db.ProductVariants.FindAsync([request.VariantId], ct)
             ?? throw new NotFoundException("ProductVariant", request.VariantId);
+
+        var existing = await _db.Set<PriceAlert>()
+            .FirstOrDefaultAsync(a =>
+                a.VariantId == request.VariantId &&
+                a.UserId == userId &&
+                a.Email == normalizedEmail &&
+                !a.IsTriggered, ct);
+
+        if (existing != null)
+        {
+            existing.TargetPriceJod = request.TargetPriceJod;
+            await _db.SaveChangesAsync(ct);
+            return new AlertResponse(existing.Id, "PriceDrop", existing.VariantId, existing.Email, existing.IsTriggered, existing.CreatedAt);
+        }
 
         var alert = new PriceAlert
         {
             VariantId = request.VariantId,
             UserId = userId,
-            Email = request.Email,
+            Email = normalizedEmail,
             TargetPriceJod = request.TargetPriceJod,
             IsTriggered = false
         };

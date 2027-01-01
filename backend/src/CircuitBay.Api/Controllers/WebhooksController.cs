@@ -1,5 +1,6 @@
 using CircuitBay.Application.Common.Interfaces;
 using CircuitBay.Application.DTOs.Order;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
 
 namespace CircuitBay.Api.Controllers;
@@ -17,6 +18,7 @@ public class WebhooksController : ControllerBase
         _logger = logger;
     }
 
+    [EnableRateLimiting("webhook")]
     [HttpPost("payment")]
     public async Task<IActionResult> PaymentWebhook(
         [FromBody] PaymentWebhookRequest request, CancellationToken ct)

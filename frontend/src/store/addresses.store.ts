@@ -37,7 +37,7 @@ interface AddressState {
 
 export const useAddressStore = create<AddressState>()(
   persist(
-    (set, get) => ({
+    (set) => ({
       addresses: [],
       synced: false,
 
@@ -51,44 +51,33 @@ export const useAddressStore = create<AddressState>()(
       },
 
       addAddress: async (address) => {
-        try {
-          const created = await addressApi.create({
-            label: address.label,
-            fullName: address.fullName,
-            phone: address.phone,
-            street: address.street,
-            city: address.city,
-            country: address.country,
-            isDefault: address.isDefault,
-            postalCode: null,
-          } as Omit<AddressDto, "id">);
-          const local = toLocal(created);
-          set((state) => ({ addresses: [...state.addresses, local] }));
-        } catch {
-          const id = Date.now().toString(36);
-          const isFirst = get().addresses.length === 0;
-          set((state) => ({
-            addresses: [...state.addresses, { ...address, id, isDefault: isFirst || address.isDefault }],
-          }));
-        }
+        const created = await addressApi.create({
+          label: address.label,
+          fullName: address.fullName,
+          phone: address.phone,
+          street: address.street,
+          city: address.city,
+          country: address.country,
+          isDefault: address.isDefault,
+        });
+        const local = toLocal(created);
+        set((state) => ({ addresses: [...state.addresses, local] }));
       },
 
       removeAddress: async (id) => {
         const numId = Number(id);
+        if (Number.isNaN(numId)) return;
+        await addressApi.remove(numId);
         set((state) => ({ addresses: state.addresses.filter((a) => a.id !== id) }));
-        if (!isNaN(numId)) {
-          try { await addressApi.remove(numId); } catch { /* already removed locally */ }
-        }
       },
 
       setDefault: async (id) => {
+        const numId = Number(id);
+        if (Number.isNaN(numId)) return;
+        await addressApi.setDefault(numId);
         set((state) => ({
           addresses: state.addresses.map((a) => ({ ...a, isDefault: a.id === id })),
         }));
-        const numId = Number(id);
-        if (!isNaN(numId)) {
-          try { await addressApi.setDefault(numId); } catch { /* already set locally */ }
-        }
       },
     }),
     { name: "circuitbay-addresses" },

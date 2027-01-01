@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useAuthStore } from "@/store/auth.store";
@@ -118,10 +118,8 @@ export default function SettingsPage() {
   const labels = isAr ? t.ar : t.en;
 
   const user = useAuthStore((s) => s.user);
-  const [mounted, setMounted] = useState(false);
+  const mounted = useSyncExternalStore(() => () => {}, () => true, () => false);
   const [activeTab, setActiveTab] = useState<Tab>("profile");
-
-  useEffect(() => setMounted(true), []);
 
   if (!mounted) {
     return (
@@ -653,13 +651,16 @@ function PreferencesSection({ locale }: { locale: string }) {
   });
 
   useEffect(() => {
-    const stored = localStorage.getItem("circuitbay-theme") || "system";
-    setTheme(stored as "light" | "dark" | "system");
+    const timer = setTimeout(() => {
+      const stored = localStorage.getItem("circuitbay-theme") || "system";
+      setTheme(stored as "light" | "dark" | "system");
 
-    const storedNotifs = localStorage.getItem("circuitbay-notifications");
-    if (storedNotifs) {
-      try { setNotifications(JSON.parse(storedNotifs)); } catch {}
-    }
+      const storedNotifs = localStorage.getItem("circuitbay-notifications");
+      if (storedNotifs) {
+        try { setNotifications(JSON.parse(storedNotifs)); } catch {}
+      }
+    }, 0);
+    return () => clearTimeout(timer);
   }, []);
 
   const handleThemeChange = (value: "light" | "dark" | "system") => {

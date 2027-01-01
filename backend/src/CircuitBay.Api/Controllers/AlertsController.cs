@@ -20,7 +20,11 @@ public class AlertsController : ControllerBase
         [FromBody] CreateStockAlertRequest request, CancellationToken ct)
     {
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        var result = await _alertService.CreateStockAlertAsync(request, userId, ct);
+        var claimEmail = User.FindFirstValue(ClaimTypes.Email) ?? User.FindFirstValue("email");
+        var effectiveRequest = !string.IsNullOrWhiteSpace(claimEmail)
+            ? request with { Email = claimEmail }
+            : request;
+        var result = await _alertService.CreateStockAlertAsync(effectiveRequest, userId, ct);
         return StatusCode(StatusCodes.Status201Created, result);
     }
 
@@ -30,7 +34,11 @@ public class AlertsController : ControllerBase
         [FromBody] CreatePriceAlertRequest request, CancellationToken ct)
     {
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier);
-        var result = await _alertService.CreatePriceAlertAsync(request, userId, ct);
+        var claimEmail = User.FindFirstValue(ClaimTypes.Email) ?? User.FindFirstValue("email");
+        var effectiveRequest = !string.IsNullOrWhiteSpace(claimEmail)
+            ? request with { Email = claimEmail }
+            : request;
+        var result = await _alertService.CreatePriceAlertAsync(effectiveRequest, userId, ct);
         return StatusCode(StatusCodes.Status201Created, result);
     }
 

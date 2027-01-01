@@ -54,7 +54,9 @@ export const useCartStore = create<CartState>()(
       updateQuantity: (variantId, quantity) =>
         set((state) => ({
           items: state.items.map((i) =>
-            i.variantId === variantId ? { ...i, quantity } : i,
+            i.variantId === variantId
+              ? { ...i, quantity: Math.max(1, Math.min(50, Math.floor(quantity) || 1)) }
+              : i,
           ),
         })),
       clearCart: () => set({ items: [] }),
@@ -71,20 +73,24 @@ export const useCartStore = create<CartState>()(
         set({ syncing: true });
         try {
           const serverCart = await cartApi.merge(
-            items.map((i) => ({ variantId: i.variantId, quantity: i.quantity })),
-          ) as { items: { variantId: number; quantity: number; priceJod: number }[] };
+            items.map((i) => ({
+              variantId: i.variantId,
+              quantity: i.quantity,
+              selectedOptions: i.selectedOptions?.map((o) => o.label).join(", "),
+            })),
+          );
           set((state) => {
             const updated = state.items
               .map((item) => {
-                const serverItem = serverCart.items?.find(
-                  (s: { variantId: number }) => s.variantId === item.variantId,
+                const serverItem = serverCart.lines?.find(
+                  (s) => s.variantId === item.variantId,
                 );
                 if (!serverItem) return item;
                 if (serverItem.quantity === 0) return null;
                 return {
                   ...item,
                   quantity: Math.min(item.quantity, serverItem.quantity),
-                  priceJod: serverItem.priceJod ?? item.priceJod,
+                  priceJod: serverItem.unitPriceJod ?? item.priceJod,
                 };
               })
               .filter((item): item is CartItem => item !== null);

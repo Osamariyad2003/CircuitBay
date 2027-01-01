@@ -8,26 +8,32 @@ import { setClerkTokenGetter } from "@/lib/api/services";
 export function ClerkSyncProvider({ children }: { children: React.ReactNode }) {
   const { user, isLoaded } = useUser();
   const { getToken } = useAuth();
-  const setUser = useAuthStore((s) => s.setUser);
+  const setAuth = useAuthStore((s) => s.setAuth);
 
   useEffect(() => {
     setClerkTokenGetter(() => getToken());
   }, [getToken]);
 
   useEffect(() => {
-    if (!isLoaded) return;
+    if (!isLoaded) {
+      setAuth(null, true);
+      return;
+    }
 
     if (user) {
-      setUser({
-        id: user.id,
-        email: user.primaryEmailAddress?.emailAddress ?? "",
-        fullName: user.fullName ?? user.firstName ?? "",
-        role: (user.publicMetadata?.role as string) ?? "Customer",
-      });
+      setAuth(
+        {
+          id: user.id,
+          email: user.primaryEmailAddress?.emailAddress ?? "",
+          fullName: user.fullName ?? user.firstName ?? "",
+          role: (user.publicMetadata?.role as string) ?? "Customer",
+        },
+        false,
+      );
     } else {
-      setUser(null);
+      setAuth(null, false);
     }
-  }, [user, isLoaded, setUser]);
+  }, [user, isLoaded, setAuth]);
 
   return <>{children}</>;
 }

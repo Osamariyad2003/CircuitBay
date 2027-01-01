@@ -47,10 +47,14 @@ export default clerkMiddleware(async (auth, request) => {
   if (
     pathname.startsWith("/_next") ||
     pathname.startsWith("/api") ||
-    pathname.startsWith("/admin") ||
     pathname.startsWith("/sso-callback") ||
     pathname.includes(".")
   ) {
+    return NextResponse.next();
+  }
+
+  if (pathname.startsWith("/admin")) {
+    await auth.protect();
     return NextResponse.next();
   }
 

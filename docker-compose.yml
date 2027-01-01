@@ -56,14 +56,18 @@ services:
       ASPNETCORE_URLS: http://+:8080
       ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=${POSTGRES_DB:-circuitbay};Username=${POSTGRES_USER:-circuitbay};Password=${POSTGRES_PASSWORD:-circuitbay_dev_2024}"
       ConnectionStrings__Redis: "redis:6379"
-      JWT__Secret: "${JWT__Secret:-CHANGE_ME_TO_A_64_CHAR_RANDOM_STRING_IN_PRODUCTION_NEVER_COMMIT}"
+      JWT__Secret: "${JWT__Secret:?JWT__Secret must be set in .env}"
       JWT__Issuer: CircuitBay
       JWT__Audience: CircuitBay
       JWT__ExpiryMinutes: "60"
-      S3__Endpoint: "http://minio:9000"
-      S3__AccessKey: "${MINIO_ROOT_USER:-circuitbay}"
-      S3__SecretKey: "${MINIO_ROOT_PASSWORD:-circuitbay_minio_2024}"
-      S3__Bucket: circuitbay-assets
+      Clerk__Authority: "${Clerk__Authority:?Clerk__Authority must be set in .env}"
+      Payment__WebhookSecret: "${Payment__WebhookSecret:?Payment__WebhookSecret must be set in .env}"
+      NEXT_PUBLIC_SITE_URL: "${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}"
+      Storage__Endpoint: "http://minio:9000"
+      Storage__AccessKey: "${MINIO_ROOT_USER:-circuitbay}"
+      Storage__SecretKey: "${MINIO_ROOT_PASSWORD:-circuitbay_minio_2024}"
+      Storage__BucketName: circuitbay-assets
+      Storage__CdnUrl: "${STORAGE_CDN_URL:-http://localhost:9000/circuitbay-assets}"
     depends_on:
       postgres:
         condition: service_healthy
@@ -82,8 +86,8 @@ services:
     ports:
       - "3000:3000"
     environment:
-      NEXT_PUBLIC_API_URL: http://api:8080/api
-      NEXT_PUBLIC_SITE_URL: http://localhost:3000
+      NEXT_PUBLIC_API_URL: "${NEXT_PUBLIC_API_URL:-http://localhost:5000/api}"
+      NEXT_PUBLIC_SITE_URL: "${NEXT_PUBLIC_SITE_URL:-http://localhost:3000}"
     depends_on:
       api:
         condition: service_healthy

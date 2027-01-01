@@ -11,14 +11,17 @@ import { ordersApi, ApiError, type ShippingRate } from "@/lib/api/services";
 import { formatJod } from "@/lib/utils/format";
 import { MapPicker, type MapLocation } from "@/components/ui/map-picker";
 
-type PaymentMethod = "cod" | "card" | "cliq";
+type PaymentMethod = "cod" | "zaincash" | "arabimobicash";
 type Step = "shipping" | "payment" | "review" | "success";
 
 const PAYMENT_METHOD_MAP: Record<PaymentMethod, number> = {
   cod: 0,
-  card: 1,
-  cliq: 2,
+  zaincash: 2,
+  arabimobicash: 3,
 };
+
+const JO_PHONE_REGEX = /^(\+9627|07)\d{8}$/;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export default function CheckoutPage() {
   const { locale } = useParams<{ locale: string }>();
@@ -32,7 +35,7 @@ export default function CheckoutPage() {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("cod");
   const [processing, setProcessing] = useState(false);
   const [orderNumber, setOrderNumber] = useState("");
-  const [serverTotal, setServerTotal] = useState<{ subtotal: number; shipping: number; discount: number; total: number } | null>(null);
+  const [serverTotal, setServerTotal] = useState<{ subtotal: number; shipping: number; discount: number; codFee: number; total: number } | null>(null);
 
   const [shipping, setShipping] = useState({
     firstName: user?.fullName?.split(" ")[0] || "",
@@ -50,13 +53,33 @@ export default function CheckoutPage() {
   const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
   const [shippingRates, setShippingRates] = useState<ShippingRate[]>([]);
 
+  // Hydrate shipping name/email once Clerk finishes loading
+  useEffect(() => {
+    if (!user) return;
+    const timer = setTimeout(() => {
+      setShipping((prev) => ({
+        ...prev,
+        firstName: prev.firstName || user.fullName?.split(" ")[0] || "",
+        lastName: prev.lastName || user.fullName?.split(" ").slice(1).join(" ") || "",
+        email: prev.email || user.email || "",
+      }));
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [user]);
+
   const subtotal = subtotalJod();
 
   const getDeliveryZone = useCallback(() => {
-    if (shipping.city === "Amman") return 0;
-    if (shipping.city === "Irbid" || shipping.city === "Zarqa") return 1;
-    return 2;
+    return shipping.city === "Amman" ? 0 : 1;
   }, [shipping.city]);
+
+  // Regenerate idempotency key when checkout payload materially changes
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setIdempotencyKey(crypto.randomUUID());
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [items, paymentMethod, shipping.city, couponCode]);
 
   useEffect(() => {
     if (subtotal <= 0) return;
@@ -65,15 +88,23 @@ export default function CheckoutPage() {
 
   const zone = getDeliveryZone();
   const matchedRate = shippingRates.find((r) => r.zone === zone);
-  const shippingCost = matchedRate?.feeJod ?? (subtotal >= 100 ? 0 : 3.5);
+  const shippingCost = matchedRate?.feeJod ?? (subtotal >= 100 ? 0 : zone === 0 ? 3.5 : 5);
   const codFee = paymentMethod === "cod" ? 2 : 0;
   const total = subtotal + shippingCost + codFee;
 
   const validateShipping = () => {
     const errs: Record<string, string> = {};
     if (!shipping.firstName.trim()) errs.firstName = isAr ? "مطلوب" : "Required";
-    if (!shipping.email.trim()) errs.email = isAr ? "مطلوب" : "Required";
-    if (!shipping.phone.trim()) errs.phone = isAr ? "مطلوب" : "Required";
+    if (!shipping.email.trim()) {
+      errs.email = isAr ? "مطلوب" : "Required";
+    } else if (!EMAIL_REGEX.test(shipping.email.trim())) {
+      errs.email = isAr ? "بريد إلكتروني غير صالح" : "Invalid email address";
+    }
+    if (!shipping.phone.trim()) {
+      errs.phone = isAr ? "مطلوب" : "Required";
+    } else if (!JO_PHONE_REGEX.test(shipping.phone.trim())) {
+      errs.phone = isAr ? "أدخل رقم أردني صحيح (07XXXXXXXX أو +9627XXXXXXXX)" : "Enter a valid Jordanian number (07XXXXXXXX or +9627XXXXXXXX)";
+    }
     if (!shipping.address.trim()) errs.address = isAr ? "مطلوب" : "Required";
     setShippingErrors(errs);
     return Object.keys(errs).length === 0;
@@ -126,6 +157,7 @@ export default function CheckoutPage() {
             <div className="flex justify-between"><span className="text-zinc-500">{isAr ? "المجموع الفرعي" : "Subtotal"}</span><span>{formatJod(serverTotal.subtotal)}</span></div>
             {serverTotal.discount > 0 && <div className="flex justify-between text-green-600"><span>{isAr ? "الخصم" : "Discount"}</span><span>-{formatJod(serverTotal.discount)}</span></div>}
             <div className="flex justify-between"><span className="text-zinc-500">{isAr ? "الشحن" : "Shipping"}</span><span>{serverTotal.shipping === 0 ? (isAr ? "مجاني" : "Free") : formatJod(serverTotal.shipping)}</span></div>
+            {serverTotal.codFee > 0 && <div className="flex justify-between"><span className="text-zinc-500">{isAr ? "رسوم الدفع عند الاستلام" : "COD Fee"}</span><span>{formatJod(serverTotal.codFee)}</span></div>}
             <div className="flex justify-between border-t border-zinc-200 pt-1 font-semibold dark:border-zinc-700"><span>{isAr ? "الإجمالي" : "Total"}</span><span className="text-blue-600">{formatJod(serverTotal.total)}</span></div>
           </div>
         )}
@@ -166,8 +198,8 @@ export default function CheckoutPage() {
       return;
     }
 
-    if (!shipping.firstName || !shipping.email || !shipping.phone || !shipping.address) {
-      addToast(isAr ? "يرجى إكمال معلومات الشحن" : "Please complete shipping information", "error");
+    if (!validateShipping()) {
+      addToast(isAr ? "يرجى إكمال معلومات الشحن بشكل صحيح" : "Please complete valid shipping information", "error");
       setStep("shipping");
       return;
     }
@@ -185,13 +217,13 @@ export default function CheckoutPage() {
               : undefined,
           })),
           customerName: `${shipping.firstName} ${shipping.lastName}`.trim(),
-          email: shipping.email,
-          phone: shipping.phone,
-          address: shipping.address,
+          email: shipping.email.trim(),
+          phone: shipping.phone.trim(),
+          address: shipping.address.trim(),
           city: shipping.city,
           deliveryZone,
           paymentMethod: PAYMENT_METHOD_MAP[paymentMethod],
-          couponCode: couponCode || undefined,
+          couponCode: couponCode.trim() || undefined,
         },
         idempotencyKey,
       );
@@ -201,6 +233,7 @@ export default function CheckoutPage() {
         subtotal: result.subtotalJod,
         shipping: result.shippingJod,
         discount: result.discountJod,
+        codFee: result.codFeeJod ?? (paymentMethod === "cod" ? 2 : 0),
         total: result.totalJod,
       });
       clearCart();
@@ -407,16 +440,16 @@ export default function CheckoutPage() {
                     badges: ["COD"],
                   },
                   {
-                    id: "card" as const,
-                    label: isAr ? "بطاقة ائتمان / Stripe" : "Credit / Debit Card (Stripe)",
-                    desc: isAr ? "Visa، Mastercard، الدفع الآمن عبر Stripe" : "Pay securely with Visa, Mastercard via Stripe",
-                    badges: ["Visa", "Mastercard", "Stripe"],
+                    id: "zaincash" as const,
+                    label: isAr ? "زين كاش (ZainCash)" : "ZainCash",
+                    desc: isAr ? "الدفع الفوري عبر محفظة زين كاش" : "Instant payment via ZainCash mobile wallet",
+                    badges: ["ZainCash"],
                   },
                   {
-                    id: "cliq" as const,
-                    label: "CliQ",
-                    desc: isAr ? "تحويل بنكي فوري" : "Instant bank transfer",
-                    badges: ["CliQ"],
+                    id: "arabimobicash" as const,
+                    label: isAr ? "عربي موبي كاش (Arabi MobiCash)" : "Arabi MobiCash",
+                    desc: isAr ? "تحويل فوري عبر البنك العربي" : "Instant transfer via Arab Bank MobiCash",
+                    badges: ["MobiCash"],
                   },
                 ]).map((pm) => (
                   <label
@@ -449,8 +482,8 @@ export default function CheckoutPage() {
                 ))}
               </div>
 
-              {/* CliQ info */}
-              {paymentMethod === "cliq" && (
+              {/* Mobile wallet info */}
+              {(paymentMethod === "zaincash" || paymentMethod === "arabimobicash") && (
                 <div className="mt-6 rounded-xl border border-blue-200 bg-blue-50 p-4 dark:border-blue-800 dark:bg-blue-900/20">
                   <div className="flex items-start gap-3">
                     <svg className="h-5 w-5 text-blue-600 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
@@ -458,12 +491,12 @@ export default function CheckoutPage() {
                     </svg>
                     <div>
                       <p className="text-sm font-medium text-blue-800 dark:text-blue-300">
-                        {isAr ? "كيف يعمل CliQ" : "How CliQ works"}
+                        {isAr ? "خطوات الدفع الإلكتروني" : "How wallet payment works"}
                       </p>
                       <ol className="mt-2 space-y-1 text-xs text-blue-700/80 dark:text-blue-400/70">
                         <li>{isAr ? "1. أكمل الطلب" : "1. Complete your order"}</li>
                         <li>{isAr ? "2. ستتلقى تعليمات التحويل" : "2. Receive transfer instructions"}</li>
-                        <li>{isAr ? "3. أرسل المبلغ عبر CliQ" : "3. Send payment via CliQ"}</li>
+                        <li>{isAr ? "3. أرسل المبلغ خلال 15 دقيقة" : "3. Send payment within 15 minutes to keep stock reserved"}</li>
                         <li>{isAr ? "4. سنشحن طلبك بعد تأكيد الدفع" : "4. We ship after payment confirmation"}</li>
                       </ol>
                     </div>
@@ -537,8 +570,8 @@ export default function CheckoutPage() {
                 <div className="mt-3 rounded-lg bg-zinc-50 p-3 text-sm dark:bg-zinc-900">
                   <p className="font-medium text-zinc-900 dark:text-zinc-100">
                     {paymentMethod === "cod" && (isAr ? "💵 الدفع عند الاستلام" : "💵 Cash on Delivery")}
-                    {paymentMethod === "card" && (isAr ? "💳 بطاقة ائتمان / Visa (Stripe)" : "💳 Credit / Debit Card — Visa (Stripe)")}
-                    {paymentMethod === "cliq" && "🏦 CliQ Bank Transfer"}
+                    {paymentMethod === "zaincash" && (isAr ? "📱 زين كاش (ZainCash)" : "📱 ZainCash Wallet")}
+                    {paymentMethod === "arabimobicash" && (isAr ? "🏦 عربي موبي كاش (Arabi MobiCash)" : "🏦 Arabi MobiCash")}
                   </p>
                 </div>
               </div>
@@ -558,7 +591,9 @@ export default function CheckoutPage() {
                         <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">{item.name}</p>
                         <p className="text-xs text-zinc-500">x{item.quantity}</p>
                       </div>
-                      <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{formatJod(item.priceJod * item.quantity)}</span>
+                      <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                        {formatJod((item.priceJod + (item.selectedOptions?.reduce((s, o) => s + o.priceJod, 0) ?? 0)) * item.quantity)}
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -600,7 +635,9 @@ export default function CheckoutPage() {
               {items.map((item) => (
                 <li key={item.variantId} className="flex justify-between py-2 text-sm">
                   <span className="text-zinc-600 dark:text-zinc-400">{item.name} <span className="text-zinc-400">x{item.quantity}</span></span>
-                  <span className="font-medium text-zinc-900 dark:text-zinc-100">{formatJod(item.priceJod * item.quantity)}</span>
+                  <span className="font-medium text-zinc-900 dark:text-zinc-100">
+                    {formatJod((item.priceJod + (item.selectedOptions?.reduce((s, o) => s + o.priceJod, 0) ?? 0)) * item.quantity)}
+                  </span>
                 </li>
               ))}
             </ul>

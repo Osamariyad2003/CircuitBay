@@ -49,8 +49,8 @@ public class ProductsController : ControllerBase
             Condition = condition,
             Specs = specs.Count > 0 ? specs : null,
             SortBy = sortBy ?? "relevance",
-            Page = page,
-            PageSize = pageSize,
+            Page = Math.Max(1, page),
+            PageSize = Math.Clamp(pageSize, 1, 60),
             IsFeatured = featured
         };
 
@@ -73,11 +73,15 @@ public class ProductsController : ControllerBase
         if (string.IsNullOrWhiteSpace(ids))
             return BadRequest(new ProblemDetails { Title = "ids query parameter is required." });
 
-        var idList = ids.Split(',')
-            .Select(s => int.TryParse(s.Trim(), out var id) ? id : -1)
-            .Where(id => id > 0)
-            .Distinct()
-            .ToList();
+        var rawTokens = ids.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var idList = new List<int>();
+        foreach (var token in rawTokens)
+        {
+            if (!int.TryParse(token, out var id) || id <= 0)
+                return BadRequest(new ProblemDetails { Title = $"Invalid product ID: '{token}'." });
+            if (!idList.Contains(id))
+                idList.Add(id);
+        }
 
         if (idList.Count is 0 or > 4)
             return BadRequest(new ProblemDetails { Title = "Provide 1–4 valid product IDs." });

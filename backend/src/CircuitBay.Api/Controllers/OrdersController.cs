@@ -57,7 +57,8 @@ public class OrdersController : ControllerBase
     public async Task<ActionResult<OrderDetailDto>> GetOrder(int id, CancellationToken ct)
     {
         var userId = User.FindFirstValue(ClaimTypes.NameIdentifier)!;
-        var result = await _orderService.GetOrderAsync(id, userId, ct);
+        var isAdmin = User.IsInRole("Admin") || User.IsInRole("SalesStaff");
+        var result = await _orderService.GetOrderAsync(id, userId, isAdmin, ct);
         return Ok(result);
     }
 

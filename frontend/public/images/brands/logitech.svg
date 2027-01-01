@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 60" width="180" height="60" role="img" aria-label="LOGITECH">
+  <rect width="180" height="60" rx="10" fill="#18181b"/>
+  <rect x="6" y="6" width="168" height="48" rx="7" fill="none" stroke="#3b82f6" stroke-opacity="0.35" stroke-width="1.5"/>
+  <text x="90" y="36" text-anchor="middle" font-family="Inter, system-ui, -apple-system, sans-serif" font-weight="800" font-size="20" letter-spacing="1.2" fill="#ffffff">LOGITECH</text>
+  <line x1="60" y1="45" x2="120" y2="45" stroke="#3b82f6" stroke-width="2" stroke-linecap="round"/>
+</svg>

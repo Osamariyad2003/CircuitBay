@@ -1,27 +1,42 @@
 "use client";
 
 import { useSignIn } from "@clerk/nextjs/legacy";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useState } from "react";
 
+function resolveRedirectTarget(raw: string | null, locale: string): string {
+  if (!raw) return `/${locale}`;
+  if (raw.startsWith("/") && !raw.startsWith("//")) return raw;
+  return `/${locale}/${raw.replace(/^\/+/, "")}`;
+}
+
 export default function LoginPage() {
   const { locale } = useParams<{ locale: string }>();
+  const searchParams = useSearchParams();
   const { signIn, isLoaded } = useSignIn();
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const isAr = locale === "ar";
 
   const handleGoogleSignIn = async () => {
     if (!isLoaded || !signIn) return;
     setLoading(true);
+    setError(null);
+    const redirectUrlComplete = resolveRedirectTarget(searchParams.get("redirect"), locale);
     try {
       await signIn.authenticateWithRedirect({
         strategy: "oauth_google",
         redirectUrl: "/sso-callback",
-        redirectUrlComplete: `/${locale}`,
+        redirectUrlComplete,
       });
     } catch {
       setLoading(false);
+      setError(
+        isAr
+          ? "فشل تسجيل الدخول عبر Google. يرجى المحاولة مرة أخرى."
+          : "Google sign-in failed. Please try again.",
+      );
     }
   };
 
@@ -108,6 +123,12 @@ export default function LoginPage() {
                 ? (isAr ? "جارٍ التوجيه..." : "Redirecting...")
                 : (isAr ? "تسجيل الدخول بحساب Google" : "Continue with Google")}
             </button>
+
+            {error && (
+              <p className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-center text-xs font-medium text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-400">
+                {error}
+              </p>
+            )}
 
             <div className="mt-6 text-center text-xs text-zinc-400 dark:text-zinc-500">
               {isAr ? "ليس لديك حساب؟ " : "Don't have an account? "}

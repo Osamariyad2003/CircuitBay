@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ordersApi } from "@/lib/api/services";
+import { ApiError, ordersApi } from "@/lib/api/services";
 import { useAuthStore } from "@/store/auth.store";
 import { formatJod } from "@/lib/utils/format";
 
@@ -20,31 +20,37 @@ interface OrderSummary {
 const statusStyles: Record<string, string> = {
   delivered: "bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400",
   shipped: "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400",
+  packed: "bg-indigo-100 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-400",
   processing: "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400",
   confirmed: "bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400",
   pending: "bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400",
   cancelled: "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400",
+  refunded: "bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400",
 };
 
 const statusLabels: Record<string, { en: string; ar: string }> = {
   delivered: { en: "Delivered", ar: "تم التوصيل" },
   shipped: { en: "Shipped", ar: "في الطريق" },
+  packed: { en: "Packed", ar: "تم التجهيز" },
   processing: { en: "Processing", ar: "قيد المعالجة" },
   confirmed: { en: "Confirmed", ar: "تم التأكيد" },
   pending: { en: "Pending", ar: "في الانتظار" },
   cancelled: { en: "Cancelled", ar: "ملغي" },
+  refunded: { en: "Refunded", ar: "مسترد" },
 };
 
 export default function OrdersPage() {
   const { locale } = useParams<{ locale: string }>();
   const router = useRouter();
   const user = useAuthStore((s) => s.user);
+  const authLoading = useAuthStore((s) => s.loading);
   const isAr = locale === "ar";
   const [orders, setOrders] = useState<OrderSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
   useEffect(() => {
+    if (authLoading) return;
     if (!user) {
       router.push(`/${locale}/auth/login?redirect=account/orders`);
       return;
@@ -52,14 +58,14 @@ export default function OrdersPage() {
     ordersApi.list()
       .then((data) => { setOrders(data); setLoading(false); })
       .catch((err) => {
-        if (err instanceof Error && err.message.includes("401")) {
+        if (err instanceof ApiError && err.status === 401) {
           router.push(`/${locale}/auth/login?redirect=account/orders`);
         } else {
           setError(isAr ? "فشل تحميل الطلبات" : "Failed to load orders");
           setLoading(false);
         }
       });
-  }, [user, locale, router, isAr]);
+  }, [user, authLoading, locale, router, isAr]);
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6 lg:px-8">

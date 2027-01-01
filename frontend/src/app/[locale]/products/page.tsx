@@ -69,11 +69,17 @@ export default function ProductsPage() {
   }, [category, sortBy, currentPage, perPage]);
 
   useEffect(() => {
-    fetchProducts();
+    const timer = setTimeout(() => {
+      void fetchProducts();
+    }, 0);
+    return () => clearTimeout(timer);
   }, [fetchProducts]);
 
   useEffect(() => {
-    setCurrentPage(1);
+    const timer = setTimeout(() => {
+      setCurrentPage(1);
+    }, 0);
+    return () => clearTimeout(timer);
   }, [category, sortBy, perPage]);
 
   const flatCategories = (cats: CategoryDto[]): CategoryDto[] =>

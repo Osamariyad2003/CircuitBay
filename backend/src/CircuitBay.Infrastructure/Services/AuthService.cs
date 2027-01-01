@@ -50,7 +50,7 @@ public class AuthService : IAuthService
         if (!result.Succeeded)
         {
             var errors = string.Join("; ", result.Errors.Select(e => e.Description));
-            throw new InvalidOperationException($"Registration failed: {errors}");
+            throw new BadRequestException($"Registration failed: {errors}");
         }
 
         await _userManager.AddToRoleAsync(user, UserRole.Customer.ToString());
@@ -92,7 +92,7 @@ public class AuthService : IAuthService
 
             var stored = await _db.RefreshTokens
                 .FirstOrDefaultAsync(x => x.Token == refreshToken, ct)
-                ?? throw new NotFoundException("Invalid refresh token.");
+                ?? throw new AuthenticationException("Invalid refresh token.");
 
             if (!stored.IsActive)
                 throw new ConflictException("Refresh token is expired or revoked.");
@@ -172,7 +172,7 @@ public class AuthService : IAuthService
         if (!result.Succeeded)
         {
             var errors = string.Join("; ", result.Errors.Select(e => e.Description));
-            throw new InvalidOperationException($"Password reset failed: {errors}");
+            throw new BadRequestException($"Password reset failed: {errors}");
         }
     }
 

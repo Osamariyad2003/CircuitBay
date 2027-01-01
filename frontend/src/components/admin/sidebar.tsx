@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useAuthStore } from "@/store/auth.store";
 
 interface NavItem {
   label: string;
@@ -125,6 +126,10 @@ const navItems: NavItem[] = [
 
 export function AdminSidebar({ collapsed, onToggle }: { collapsed: boolean; onToggle: () => void }) {
   const pathname = usePathname();
+  const user = useAuthStore((s) => s.user);
+  const displayName = user?.fullName || user?.email || "Admin";
+  const displayEmail = user?.email || "";
+  const initial = displayName.charAt(0).toUpperCase();
 
   return (
     <aside className={`fixed inset-y-0 start-0 z-30 flex flex-col border-e border-zinc-200 bg-white transition-all dark:border-zinc-800 dark:bg-zinc-950 ${collapsed ? "w-16" : "w-60"}`}>
@@ -183,10 +188,12 @@ export function AdminSidebar({ collapsed, onToggle }: { collapsed: boolean; onTo
       {!collapsed && (
         <div className="border-t border-zinc-200 p-3 dark:border-zinc-800">
           <div className="flex items-center gap-3">
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700 dark:bg-blue-900/40 dark:text-blue-400">A</div>
+            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700 dark:bg-blue-900/40 dark:text-blue-400">
+              {initial}
+            </div>
             <div className="min-w-0">
-              <p className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">Admin User</p>
-              <p className="truncate text-xs text-zinc-500">admin@circuitbay.com</p>
+              <p className="truncate text-sm font-medium text-zinc-900 dark:text-zinc-100">{displayName}</p>
+              {displayEmail && <p className="truncate text-xs text-zinc-500">{displayEmail}</p>}
             </div>
           </div>
         </div>

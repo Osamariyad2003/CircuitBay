@@ -1,9 +1,12 @@
 using System.Security.Claims;
+using System.Text.Json;
+using System.Threading.RateLimiting;
 using CircuitBay.Api.Middleware;
 using CircuitBay.Infrastructure;
 using CircuitBay.Infrastructure.Persistence;
 using FluentValidation;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi.Models;
@@ -59,6 +62,33 @@ builder.Services.AddAuthentication(options =>
             {
                 if (!identity.HasClaim(c => c.Type == ClaimTypes.NameIdentifier))
                     identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, sub));
+
+                // Map Clerk role claims (role / roles / public_metadata.role / metadata.role) to ClaimTypes.Role
+                if (!identity.HasClaim(c => c.Type == ClaimTypes.Role))
+                {
+                    var role = context.Principal.FindFirst("role")?.Value;
+                    if (string.IsNullOrWhiteSpace(role))
+                    {
+                        var metadataJson = context.Principal.FindFirst("public_metadata")?.Value
+                                        ?? context.Principal.FindFirst("metadata")?.Value;
+                        if (!string.IsNullOrWhiteSpace(metadataJson))
+                        {
+                            try
+                            {
+                                using var doc = JsonDocument.Parse(metadataJson);
+                                if (doc.RootElement.TryGetProperty("role", out var roleProp) &&
+                                    roleProp.ValueKind == JsonValueKind.String)
+                                {
+                                    role = roleProp.GetString();
+                                }
+                            }
+                            catch (JsonException) { /* ignore malformed metadata claim */ }
+                        }
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(role))
+                        identity.AddClaim(new Claim(ClaimTypes.Role, role));
+                }
             }
             return Task.CompletedTask;
         }
@@ -86,13 +116,38 @@ builder.Services.AddAuthorization(options =>
         policy.RequireRole("Admin"));
 });
 
+// Rate limiting
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy("public-write", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 30,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
+    options.AddPolicy("webhook", httpContext =>
+        RateLimitPartition.GetFixedWindowLimiter(
+            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            factory: _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 60,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
+});
+
 // CORS
+var allowedOrigins = (builder.Configuration["NEXT_PUBLIC_SITE_URL"] ?? "http://localhost:3000")
+    .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policy =>
     {
-        policy.WithOrigins(
-                builder.Configuration["NEXT_PUBLIC_SITE_URL"] ?? "http://localhost:3000")
+        policy.WithOrigins(allowedOrigins)
             .AllowAnyHeader()
             .AllowAnyMethod()
             .AllowCredentials();
@@ -122,13 +177,13 @@ builder.Services.AddSwaggerGen(c =>
 
 var app = builder.Build();
 
-// Apply pending migrations and seed in development
-if (app.Environment.IsDevelopment())
+// Apply pending migrations in all environments; seed sample data only in development
+using (var scope = app.Services.CreateScope())
 {
-    using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
     await db.Database.MigrateAsync();
-    await CircuitBay.Infrastructure.Persistence.SeedData.SeedAsync(app.Services);
+    if (app.Environment.IsDevelopment())
+        await CircuitBay.Infrastructure.Persistence.SeedData.SeedAsync(app.Services);
 }
 
 app.UseExceptionHandler();
@@ -141,6 +196,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseCors("AllowFrontend");
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 

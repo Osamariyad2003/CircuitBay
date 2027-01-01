@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { apiFetch } from "@/lib/api/client";
 import {
   adminApi,
   catalogApi,
@@ -87,16 +88,18 @@ export default function CatalogProductsPage() {
   }, [search, categoryFilter, page]);
 
   useEffect(() => {
-    fetchProducts();
+    const id = setTimeout(() => {
+      void fetchProducts();
+    }, 0);
+    return () => clearTimeout(id);
   }, [fetchProducts]);
 
   useEffect(() => {
     catalogApi.categories()
       .then((cats) => setCategories(flattenCategories(cats)))
       .catch(() => {});
-    fetch(`${process.env.NEXT_PUBLIC_API_URL || "http://localhost:5000/api"}/brands`, { credentials: "include" })
-      .then(r => r.json())
-      .then(setBrands)
+    apiFetch("/brands")
+      .then((res) => setBrands(res as { id: number; name: string; slug: string }[]))
       .catch(() => {});
   }, []);
 
@@ -143,10 +146,23 @@ export default function CatalogProductsPage() {
         if (form.compareAtPriceJod) req.compareAtPriceJod = parseFloat(form.compareAtPriceJod);
         await adminApi.updateProduct(editingId, req);
       } else {
+        const parsedPrice = parseFloat(form.priceJod);
+        const parsedStock = parseInt(form.stockQuantity, 10);
+        if (Number.isNaN(parsedPrice) || parsedPrice < 0) {
+          setError("Price must be a valid non-negative number.");
+          setSaving(false);
+          return;
+        }
+        if (Number.isNaN(parsedStock) || parsedStock < 0) {
+          setError("Stock quantity must be a valid non-negative integer.");
+          setSaving(false);
+          return;
+        }
+        const safeSlug = form.slug.trim() || form.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || `product-${Date.now().toString(36)}`;
         const req: CreateProductRequest = {
           name: form.name,
           nameAr: form.nameAr,
-          slug: form.slug || form.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+          slug: safeSlug,
           description: form.description || undefined,
           descriptionAr: form.descriptionAr || undefined,
           categoryId: form.categoryId,
@@ -154,9 +170,9 @@ export default function CatalogProductsPage() {
           isFeatured: form.isFeatured,
           mainImageUrl: form.mainImageUrl || undefined,
           sku: form.sku,
-          priceJod: parseFloat(form.priceJod) || 0,
+          priceJod: parsedPrice,
           compareAtPriceJod: form.compareAtPriceJod ? parseFloat(form.compareAtPriceJod) : undefined,
-          stockQuantity: parseInt(form.stockQuantity) || 0,
+          stockQuantity: parsedStock,
         };
         await adminApi.createProduct(req);
       }

@@ -20,8 +20,8 @@ export default function ForgotPasswordPage() {
         </h1>
         <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
           {isAr
-            ? "يمكنك إعادة تعيين كلمة المرور من خلال صفحة تسجيل الدخول."
-            : "You can reset your password through the sign-in page."}
+            ? "تتم إدارة تسجيل الدخول عبر حساب Google. لإعادة تعيين كلمة مرورك، استخدم إعدادات أمان حساب Google الخاص بك."
+            : "CircuitBay uses Google Sign-In. To reset your password, manage it directly in your Google account security settings."}
         </p>
         <Link
           href={`/${locale}/auth/login`}

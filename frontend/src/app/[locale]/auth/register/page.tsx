@@ -9,11 +9,13 @@ export default function RegisterPage() {
   const { locale } = useParams<{ locale: string }>();
   const { signUp, isLoaded } = useSignUp();
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const isAr = locale === "ar";
 
   const handleGoogleSignUp = async () => {
     if (!isLoaded || !signUp) return;
     setLoading(true);
+    setError(null);
     try {
       await signUp.authenticateWithRedirect({
         strategy: "oauth_google",
@@ -22,6 +24,11 @@ export default function RegisterPage() {
       });
     } catch {
       setLoading(false);
+      setError(
+        isAr
+          ? "فشل إنشاء الحساب عبر Google. يرجى المحاولة مرة أخرى."
+          : "Google sign-up failed. Please try again.",
+      );
     }
   };
 
@@ -109,6 +116,12 @@ export default function RegisterPage() {
                 ? (isAr ? "جارٍ التوجيه..." : "Redirecting...")
                 : (isAr ? "التسجيل بحساب Google" : "Sign up with Google")}
             </button>
+
+            {error && (
+              <p className="mt-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-center text-xs font-medium text-red-700 dark:border-red-900 dark:bg-red-950/50 dark:text-red-400">
+                {error}
+              </p>
+            )}
 
             <p className="mt-5 text-center text-[11px] text-zinc-400 dark:text-zinc-500 leading-relaxed">
               {isAr

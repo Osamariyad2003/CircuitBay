@@ -25,7 +25,8 @@ public record CheckoutResponse(
     decimal TotalJod,
     string PaymentStatus,
     string OrderStatus,
-    string? PaymentRedirectUrl);
+    string? PaymentRedirectUrl,
+    decimal CodFeeJod = 0m);
 
 public record OrderSummaryDto(
     int Id,
@@ -56,7 +57,8 @@ public record OrderDetailDto(
     string? CouponCode,
     string? PaymentReference,
     DateTime CreatedAt,
-    List<OrderItemDetailDto> Items);
+    List<OrderItemDetailDto> Items,
+    decimal CodFeeJod = 0m);
 
 public record OrderItemDetailDto(
     int VariantId,

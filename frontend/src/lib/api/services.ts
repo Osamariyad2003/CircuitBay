@@ -6,17 +6,24 @@ export function setClerkTokenGetter(getter: () => Promise<string | null>) {
   _getToken = getter;
 }
 
+export async function getClerkToken(): Promise<string | null> {
+  if (!_getToken) return null;
+  try {
+    return await _getToken();
+  } catch {
+    return null;
+  }
+}
+
 async function rawFetch(path: string, options?: RequestInit): Promise<Response> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     ...(options?.headers as Record<string, string>),
   };
 
-  if (_getToken) {
-    const token = await _getToken();
-    if (token) {
-      headers["Authorization"] = `Bearer ${token}`;
-    }
+  const token = await getClerkToken();
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
   }
 
   return fetch(`${apiConfig.baseUrl}${path}`, {
@@ -31,7 +38,7 @@ async function request<T>(path: string, options?: RequestInit): Promise<T> {
 
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
-    let message = body.title || res.statusText;
+    let message = body.detail || body.title || res.statusText;
     if (body.errors && typeof body.errors === "object") {
       const msgs = Object.values(body.errors).flat() as string[];
       if (msgs.length) message = msgs.join(". ");
@@ -151,15 +158,31 @@ export const catalogApi = {
   availability: (productId: number) => request(`/products/${productId}/availability`),
   categories: () => request<CategoryDto[]>(`/categories`),
   suggest: (query: string, max = 8) =>
-    request<SearchSuggestResult>(`/search/suggest?query=${encodeURIComponent(query)}&max=${max}`),
+    request<SearchSuggestResult>(`/search/suggest?q=${encodeURIComponent(query)}&max=${max}`),
 };
 
 // Cart
+export interface CartMergeLineDto {
+  variantId: number;
+  sku: string;
+  productName: string;
+  variantLabel: string | null;
+  imageUrl: string | null;
+  unitPriceJod: number;
+  quantity: number;
+  lineTotalJod: number;
+  availableQty: number;
+  selectedOptions: string | null;
+}
+
+export interface CartMergeResponse {
+  lines: CartMergeLineDto[];
+  subtotalJod: number;
+}
+
 export const cartApi = {
-  get: () => request("/cart"),
-  merge: (items: { variantId: number; quantity: number }[]) =>
-    request("/cart/merge", { method: "POST", body: JSON.stringify({ items }) }),
-  clear: () => request("/cart", { method: "DELETE" }),
+  merge: (items: { variantId: number; quantity: number; selectedOptions?: string }[]) =>
+    request<CartMergeResponse>("/cart/merge", { method: "POST", body: JSON.stringify({ items }) }),
 };
 
 // Orders
@@ -182,10 +205,44 @@ export interface CheckoutResponsePayload {
   subtotalJod: number;
   discountJod: number;
   shippingJod: number;
+  codFeeJod?: number;
   totalJod: number;
   paymentStatus: string;
   orderStatus: string;
   paymentRedirectUrl?: string;
+}
+
+export interface OrderDetailPayload {
+  id: number;
+  orderNumber: string;
+  customerName: string;
+  email: string;
+  phone: string;
+  address: string;
+  city: string | null;
+  notes: string | null;
+  deliveryZone: string;
+  paymentMethod: string;
+  paymentStatus: string;
+  status: string;
+  subtotalJod: number;
+  discountJod: number;
+  shippingJod: number;
+  codFeeJod: number;
+  totalJod: number;
+  couponCode: string | null;
+  paymentReference: string | null;
+  createdAt: string;
+  items: {
+    variantId: number;
+    sku: string;
+    productName: string;
+    variantLabel: string | null;
+    quantity: number;
+    unitPriceJod: number;
+    lineTotalJod: number;
+    serialNumber: string | null;
+  }[];
 }
 
 export interface ShippingRate {
@@ -203,7 +260,7 @@ export const ordersApi = {
       headers: idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined,
     }),
   list: () => request<{ id: number; orderNumber: string; status: string; paymentStatus: string; totalJod: number; itemCount: number; createdAt: string }[]>("/orders"),
-  get: (id: number) => request(`/orders/${id}`),
+  get: (id: number) => request<OrderDetailPayload>(`/orders/${id}`),
   shippingRates: (subtotalJod: number) =>
     request<ShippingRate[]>(`/orders/shipping-rates?subtotalJod=${subtotalJod}`),
 };
@@ -221,7 +278,6 @@ export interface AddressDto {
   phone: string;
   street: string;
   city: string;
-  postalCode: string | null;
   country: string;
   isDefault: boolean;
 }
@@ -285,15 +341,94 @@ export interface UpdateProductRequest {
   compareAtPriceJod?: number;
 }
 
+export interface AdminDashboardResponse {
+  period: string;
+  revenueJod: number;
+  orderCount: number;
+  avgOrderValueJod: number;
+  pendingRma: number;
+  lowStockCount: number;
+  activeProducts: number;
+  recentOrders: {
+    id: number;
+    orderNumber: string;
+    customer: string;
+    totalJod: number;
+    status: string;
+    paymentStatus: string;
+    itemCount: number;
+    createdAt: string;
+  }[];
+  topProducts: {
+    name: string;
+    sold: number;
+    revenueJod: number;
+  }[];
+}
+
+export interface AdminOrderDto {
+  id: number;
+  orderNumber: string;
+  customerName: string;
+  email: string;
+  phone: string;
+  city: string | null;
+  status: string;
+  paymentMethod: string;
+  paymentStatus: string;
+  subtotalJod: number;
+  discountJod: number;
+  shippingJod: number;
+  codFeeJod: number;
+  totalJod: number;
+  itemCount: number;
+  createdAt: string;
+}
+
+export interface AdminOrderListResponse {
+  items: AdminOrderDto[];
+  totalCount: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}
+
+export interface AdminInventoryItemDto {
+  id: number;
+  variantId: number;
+  sku: string;
+  productName: string;
+  warehouseId: number;
+  warehouseName: string;
+  onHandQty: number;
+  reservedQty: number;
+  availableQty: number;
+  reorderThreshold: number;
+}
+
+export interface AdminAnalyticsResponse {
+  period: string;
+  totalRevenueJod: number;
+  totalOrders: number;
+  avgOrderValueJod: number;
+  returnRatePercent: number;
+  revenueSeries: { label: string; revenueJod: number; orders: number }[];
+  categoryBreakdown: { category: string; revenueJod: number; orders: number; percentage: number }[];
+  topCustomers: { name: string; email: string; orders: number; spentJod: number }[];
+}
+
 export const adminApi = {
-  dashboard: () => request("/admin/dashboard"),
-  orders: (params?: { status?: string; page?: number }) => {
+  dashboard: (period = "today") => request<AdminDashboardResponse>(`/admin/dashboard?period=${encodeURIComponent(period)}`),
+  analytics: (period = "6m") => request<AdminAnalyticsResponse>(`/admin/analytics?period=${encodeURIComponent(period)}`),
+  orders: (params?: { status?: string; search?: string; page?: number; pageSize?: number }) => {
     const qs = new URLSearchParams();
     if (params?.status) qs.set("status", params.status);
+    if (params?.search) qs.set("search", params.search);
     if (params?.page) qs.set("page", String(params.page));
-    return request(`/admin/orders?${qs}`);
+    if (params?.pageSize) qs.set("pageSize", String(params.pageSize));
+    return request<AdminOrderListResponse>(`/admin/orders?${qs}`);
   },
-  updateOrderStatus: (id: string, status: string) =>
+  updateOrderStatus: (id: number | string, status: string) =>
     request(`/admin/orders/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
   products: (params?: { search?: string; category?: string; brand?: string; featured?: boolean; sortBy?: string; page?: number; pageSize?: number }) => {
     const qs = new URLSearchParams();
@@ -312,7 +447,9 @@ export const adminApi = {
     request<AdminProductDto>(`/admin/products/${id}`, { method: "PUT", body: JSON.stringify(data) }),
   deleteProduct: (id: number) =>
     request(`/admin/products/${id}`, { method: "DELETE" }),
-  inventory: () => request("/admin/inventory"),
+  inventory: () => request<AdminInventoryItemDto[]>("/admin/inventory"),
   transferStock: (data: { sku: string; fromWarehouse: string; toWarehouse: string; quantity: number }) =>
     request("/admin/inventory/transfer", { method: "POST", body: JSON.stringify(data) }),
+  receiveStock: (data: { sku: string; warehouse: string; quantity: number }) =>
+    request("/admin/inventory/receive", { method: "POST", body: JSON.stringify(data) }),
 };

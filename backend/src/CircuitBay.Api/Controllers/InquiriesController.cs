@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using CircuitBay.Application.Common.Interfaces;
 using CircuitBay.Application.DTOs.Inquiry;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -14,6 +15,7 @@ public class InquiriesController : ControllerBase
 
     public InquiriesController(IInquiryService inquiryService) => _inquiryService = inquiryService;
 
+    [EnableRateLimiting("public-write")]
     [HttpPost]
     public async Task<ActionResult<InquiryResponse>> CreateInquiry(
         [FromBody] CreateInquiryRequest request, CancellationToken ct)

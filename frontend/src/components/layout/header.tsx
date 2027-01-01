@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useSyncExternalStore } from "react";
 import { useUser, useClerk } from "@clerk/nextjs";
 import { useCartStore } from "@/store/cart.store";
 import { useWishlistStore } from "@/store/wishlist.store";
@@ -41,7 +41,7 @@ export function Header({ locale }: { locale: string }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [mounted, setMounted] = useState(false);
+  const mounted = useSyncExternalStore(() => () => {}, () => true, () => false);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const isAr = locale === "ar";
   const labels = isAr ? t.ar : t.en;
@@ -50,8 +50,6 @@ export function Header({ locale }: { locale: string }) {
   const { signOut } = useClerk();
   const cartCount = useCartStore((s) => s.totalItems);
   const wishlistCount = useWishlistStore((s) => s.items.length);
-
-  useEffect(() => setMounted(true), []);
 
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {

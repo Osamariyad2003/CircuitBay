@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import { locales, localeDirection, type Locale } from "@/lib/i18n/config";
 import { LocaleHtmlAttributes } from "./locale-html-attributes";
@@ -29,7 +30,7 @@ export default async function LocaleLayout({
   const dir = localeDirection[locale as Locale];
 
   return (
-    <>
+    <Suspense fallback={null}>
       <LocaleHtmlAttributes locale={locale} dir={dir} />
       <Header locale={locale} />
       <CategoryNav locale={locale} />
@@ -39,6 +40,6 @@ export default async function LocaleLayout({
       <Footer locale={locale} />
       <ToastContainer />
       <WhatsAppButton />
-    </>
+    </Suspense>
   );
 }

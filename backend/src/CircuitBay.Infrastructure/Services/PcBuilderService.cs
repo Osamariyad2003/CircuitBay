@@ -21,6 +21,14 @@ public class PcBuilderService : IPcBuilderService
 
     public async Task<ValidateBuildResponse> ValidateAsync(ValidateBuildRequest request, CancellationToken ct)
     {
+        if (request.Components.Count > 30)
+            throw new BadRequestException("Cannot validate more than 30 components.");
+        foreach (var comp in request.Components)
+        {
+            if (comp.Quantity is <= 0 or > 16)
+                throw new BadRequestException($"Invalid quantity {comp.Quantity} for slot '{comp.Slot}'. Must be between 1 and 16.");
+        }
+
         var issues = new List<CompatibilityIssue>();
         var variantIds = request.Components.Select(c => c.VariantId).Distinct().ToList();
 
@@ -49,7 +57,14 @@ public class PcBuilderService : IPcBuilderService
         {
             if (v == null) return null;
             if (!v.Specs.TryGetValue(key, out var el)) return null;
-            return el.ValueKind == JsonValueKind.Number ? el.GetInt32() : int.TryParse(el.ToString(), out var n) ? n : null;
+            if (el.ValueKind == JsonValueKind.Number)
+            {
+                if (el.TryGetInt32(out var n)) return n;
+                if (el.TryGetDouble(out var d)) return (int)Math.Round(d);
+                return null;
+            }
+            return int.TryParse(el.ToString(), out var parsed) ? parsed
+                : double.TryParse(el.ToString(), out var dp) ? (int)Math.Round(dp) : null;
         }
 
         var cpu = GetSlotVariant(PcSlot.Cpu);
@@ -169,12 +184,45 @@ public class PcBuilderService : IPcBuilderService
 
     public async Task<PcBuildDto> SaveBuildAsync(string? userId, SaveBuildRequest request, CancellationToken ct)
     {
-        var shareCode = Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLower();
+        if (string.IsNullOrWhiteSpace(request.Name))
+            throw new BadRequestException("Build name is required.");
+        if (request.Components.Count is 0 or > 30)
+            throw new BadRequestException("Provide between 1 and 30 components.");
+
+        foreach (var c in request.Components)
+        {
+            if (!PcSlot.All.Contains(c.Slot))
+                throw new BadRequestException($"Invalid PC builder slot: '{c.Slot}'.");
+            if (c.Quantity is <= 0 or > 16)
+                throw new BadRequestException($"Invalid quantity {c.Quantity} for slot '{c.Slot}'.");
+        }
+
+        var variantIds = request.Components.Select(c => c.VariantId).Distinct().ToList();
+        var existingIds = await _db.ProductVariants
+            .Where(v => variantIds.Contains(v.Id))
+            .Select(v => v.Id)
+            .ToListAsync(ct);
+        var missing = variantIds.Except(existingIds).ToList();
+        if (missing.Count > 0)
+            throw new NotFoundException("ProductVariant", missing[0]);
+
+        string shareCode = string.Empty;
+        for (var i = 0; i < 5; i++)
+        {
+            var candidate = Convert.ToHexString(RandomNumberGenerator.GetBytes(6)).ToLower();
+            if (!await _db.Set<PcBuild>().AnyAsync(b => b.ShareCode == candidate, ct))
+            {
+                shareCode = candidate;
+                break;
+            }
+        }
+        if (string.IsNullOrEmpty(shareCode))
+            throw new ConflictException("Unable to generate a unique share code. Please try again.");
 
         var build = new PcBuild
         {
             UserId = userId,
-            Name = request.Name,
+            Name = request.Name.Trim(),
             ShareCode = shareCode,
             IsPublic = request.IsPublic,
             Components = request.Components.Select(c => new PcBuildComponent
@@ -192,11 +240,13 @@ public class PcBuilderService : IPcBuilderService
             ?? throw new InvalidOperationException("Failed to load saved build.");
     }
 
-    public async Task<PcBuildDto?> GetBuildByShareCodeAsync(string shareCode, CancellationToken ct)
+    public async Task<PcBuildDto?> GetBuildByShareCodeAsync(string shareCode, string? requestingUserId = null, CancellationToken ct = default)
     {
         var build = await _db.Set<PcBuild>()
             .FirstOrDefaultAsync(b => b.ShareCode == shareCode, ct);
         if (build == null) return null;
+        if (!build.IsPublic && (string.IsNullOrEmpty(requestingUserId) || build.UserId != requestingUserId))
+            return null;
         return await LoadBuildDtoAsync(build.Id, ct);
     }
 
@@ -204,17 +254,11 @@ public class PcBuilderService : IPcBuilderService
     {
         var builds = await _db.Set<PcBuild>()
             .Where(b => b.UserId == userId)
+            .Include(b => b.Components).ThenInclude(c => c.Variant).ThenInclude(v => v.Product)
             .OrderByDescending(b => b.CreatedAt)
-            .Select(b => b.Id)
             .ToListAsync(ct);
 
-        var result = new List<PcBuildDto>();
-        foreach (var id in builds)
-        {
-            var dto = await LoadBuildDtoAsync(id, ct);
-            if (dto != null) result.Add(dto);
-        }
-        return result;
+        return builds.Select(MapBuildDto).ToList();
     }
 
     private async Task<PcBuildDto?> LoadBuildDtoAsync(int buildId, CancellationToken ct)
@@ -223,8 +267,11 @@ public class PcBuilderService : IPcBuilderService
             .Include(b => b.Components).ThenInclude(c => c.Variant).ThenInclude(v => v.Product)
             .FirstOrDefaultAsync(b => b.Id == buildId, ct);
 
-        if (build == null) return null;
+        return build == null ? null : MapBuildDto(build);
+    }
 
+    private static PcBuildDto MapBuildDto(PcBuild build)
+    {
         var components = build.Components
             .OrderBy(c => Array.IndexOf(PcSlot.All, c.Slot))
             .Select(c => new PcBuildComponentDto(

@@ -1,3 +1,4 @@
+using CircuitBay.Application.Common.Exceptions;
 using CircuitBay.Application.Common.Interfaces;
 using CircuitBay.Application.DTOs.Inquiry;
 using CircuitBay.Domain.Entities;
@@ -14,6 +15,15 @@ public class InquiryService : IInquiryService
 
     public async Task<InquiryResponse> CreateInquiryAsync(CreateInquiryRequest request, string? userId, CancellationToken ct = default)
     {
+        if (string.IsNullOrWhiteSpace(request.CustomerName) || string.IsNullOrWhiteSpace(request.Message))
+            throw new BadRequestException("Customer name and message are required.");
+        if (request.Message.Length > 2000)
+            throw new BadRequestException("Message cannot exceed 2000 characters.");
+        if (request.ProductId.HasValue && !await _db.Products.AnyAsync(p => p.Id == request.ProductId.Value, ct))
+            throw new NotFoundException("Product", request.ProductId.Value);
+        if (request.VariantId.HasValue && !await _db.ProductVariants.AnyAsync(v => v.Id == request.VariantId.Value, ct))
+            throw new NotFoundException("ProductVariant", request.VariantId.Value);
+
         var inquiry = new Inquiry
         {
             Type = request.Type,
@@ -53,6 +63,7 @@ public class InquiryService : IInquiryService
 
         return await query
             .OrderByDescending(i => i.CreatedAt)
+            .Take(200)
             .Select(i => new InquiryResponse(
                 i.Id, i.Type.ToString(), i.ProductId, i.Product != null ? i.Product.Name : null,
                 i.CustomerName, i.Email, i.IsResolved, i.CreatedAt))

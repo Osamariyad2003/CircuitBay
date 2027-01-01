@@ -136,6 +136,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext
             e.Property(x => x.SubtotalJod).HasPrecision(12, 3);
             e.Property(x => x.DiscountJod).HasPrecision(12, 3);
             e.Property(x => x.ShippingJod).HasPrecision(12, 3);
+            e.Property(x => x.CodFeeJod).HasPrecision(12, 3);
             e.Property(x => x.TotalJod).HasPrecision(12, 3);
         });
 
@@ -201,6 +202,7 @@ public class AppDbContext : IdentityDbContext<ApplicationUser>, IAppDbContext
             e.Property(x => x.Value).HasPrecision(12, 3);
             e.Property(x => x.MinOrderJod).HasPrecision(12, 3);
             e.Property(x => x.MaxDiscountJod).HasPrecision(12, 3);
+            e.Property(x => x.UsedCount).IsConcurrencyToken();
         });
 
         // StockAlert

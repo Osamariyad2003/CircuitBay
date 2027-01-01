@@ -11,12 +11,14 @@ interface AuthState {
   user: User | null;
   loading: boolean;
   setUser: (user: User | null) => void;
+  setAuth: (user: User | null, loading: boolean) => void;
   isAuthenticated: () => boolean;
 }
 
 export const useAuthStore = create<AuthState>()((set, get) => ({
   user: null,
-  loading: false,
-  setUser: (user) => set({ user }),
+  loading: true,
+  setUser: (user) => set({ user, loading: false }),
+  setAuth: (user, loading) => set({ user, loading }),
   isAuthenticated: () => get().user !== null,
 }));

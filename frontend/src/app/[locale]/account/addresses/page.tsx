@@ -1,7 +1,7 @@
 "use client";
 
 import { useParams } from "next/navigation";
-import { useState, useEffect } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useAddressStore, type Address } from "@/store/addresses.store";
 import { useToastStore } from "@/store/toast.store";
 import { MapPicker, type MapLocation } from "@/components/ui/map-picker";
@@ -14,12 +14,10 @@ export default function AddressesPage() {
   const removeAddress = useAddressStore((s) => s.removeAddress);
   const setDefault = useAddressStore((s) => s.setDefault);
   const addToast = useToastStore((s) => s.addToast);
-  const [mounted, setMounted] = useState(false);
+  const mounted = useSyncExternalStore(() => () => {}, () => true, () => false);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ label: "", fullName: "", phone: "", street: "", city: "", country: "Jordan", isDefault: false });
   const [mapLocation, setMapLocation] = useState<MapLocation | undefined>();
-
-  useEffect(() => setMounted(true), []);
 
   const handleMapChange = (loc: MapLocation) => {
     setMapLocation(loc);
@@ -30,18 +28,26 @@ export default function AddressesPage() {
     }));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    addAddress(form);
-    addToast(isAr ? "تمت إضافة العنوان" : "Address added", "success");
-    setForm({ label: "", fullName: "", phone: "", street: "", city: "", country: "Jordan", isDefault: false });
-    setMapLocation(undefined);
-    setShowForm(false);
+    try {
+      await addAddress(form);
+      addToast(isAr ? "تمت إضافة العنوان" : "Address added", "success");
+      setForm({ label: "", fullName: "", phone: "", street: "", city: "", country: "Jordan", isDefault: false });
+      setMapLocation(undefined);
+      setShowForm(false);
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : isAr ? "فشل حفظ العنوان" : "Failed to save address", "error");
+    }
   };
 
-  const handleDelete = (id: string) => {
-    removeAddress(id);
-    addToast(isAr ? "تم حذف العنوان" : "Address removed", "info");
+  const handleDelete = async (id: string) => {
+    try {
+      await removeAddress(id);
+      addToast(isAr ? "تم حذف العنوان" : "Address removed", "info");
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : isAr ? "فشل حذف العنوان" : "Failed to remove address", "error");
+    }
   };
 
   return (

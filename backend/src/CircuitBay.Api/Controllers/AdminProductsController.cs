@@ -33,7 +33,7 @@ public class AdminProductsController : ControllerBase
             IsFeatured = featured,
             SortBy = sortBy ?? "newest",
             Page = Math.Max(1, page),
-            PageSize = Math.Clamp(pageSize, 1, 100)
+            PageSize = Math.Clamp(pageSize, 1, 60)
         };
 
         var result = await _catalog.GetProductsAsync(request, ct);

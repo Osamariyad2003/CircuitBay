@@ -15,8 +15,8 @@ export default function ResetPasswordPage() {
         </h1>
         <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
           {isAr
-            ? "يتم التعامل مع إعادة تعيين كلمة المرور تلقائياً عبر صفحة تسجيل الدخول."
-            : "Password reset is handled automatically through the sign-in page."}
+            ? "تتم إدارة تسجيل الدخول عبر حساب Google. لا توجد كلمات مرور محلية لإعادة تعيينها."
+            : "CircuitBay uses Google Sign-In, so there is no local password to reset. Manage your credentials in your Google account."}
         </p>
         <Link
           href={`/${locale}/auth/login`}

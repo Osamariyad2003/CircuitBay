@@ -11,35 +11,15 @@ import { formatJod } from "@/lib/utils/format";
 export default function CartPage() {
   const { locale } = useParams<{ locale: string }>();
   const isAr = locale === "ar";
-  const { items, addItem, removeItem, updateQuantity, subtotalJod, totalItems, syncWithServer, syncing } = useCartStore();
+  const { items, removeItem, updateQuantity, subtotalJod, totalItems, syncWithServer, syncing } = useCartStore();
   const user = useAuthStore((s) => s.user);
+  const itemCount = items.length;
 
   useEffect(() => {
-    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("demo") === "1" && items.length === 0) {
-      addItem({
-        variantId: 219,
-        productId: 219,
-        name: "DeepCool AK400 Digital SE CPU Air Cooler - White",
-        sku: "CC-DC-AK400-W",
-        priceJod: 45,
-        image: "https://image.citycenter.jo/cachewebp/catalog/002025/122025/ee5122025-550x400.webp",
-        quantity: 1,
-      });
-      addItem({
-        variantId: 222,
-        productId: 222,
-        name: "DeepCool LD360 360mm LCD Liquid Cooler - White",
-        sku: "CC-DC-LD360-W",
-        priceJod: 99,
-        image: "https://image.citycenter.jo/cachewebp/catalog/002026/42026/D21820265-550x400.webp",
-        quantity: 1,
-      });
-      return;
-    }
-    if (user && items.length > 0) {
+    if (user && itemCount > 0) {
       syncWithServer();
     }
-  }, [user]);
+  }, [user, itemCount, syncWithServer]);
 
   if (items.length === 0) {
     return (
@@ -97,14 +77,14 @@ export default function CartPage() {
                       <p className="text-xs text-zinc-500">SKU: {item.sku}</p>
                     </div>
                     <span className="text-sm font-bold text-zinc-900 dark:text-zinc-50">
-                      {formatJod(item.priceJod * item.quantity)}
+                      {formatJod((item.priceJod + (item.selectedOptions?.reduce((s, o) => s + o.priceJod, 0) ?? 0)) * item.quantity)}
                     </span>
                   </div>
                   <div className="mt-auto flex items-center justify-between pt-2">
                     <div className="flex items-center rounded-md border border-zinc-300 dark:border-zinc-700">
                       <button onClick={() => updateQuantity(item.variantId, Math.max(1, item.quantity - 1))} className="px-2 py-1 text-xs text-zinc-600 dark:text-zinc-400">-</button>
                       <span className="w-8 text-center text-xs font-medium text-zinc-900 dark:text-zinc-100">{item.quantity}</span>
-                      <button onClick={() => updateQuantity(item.variantId, item.quantity + 1)} className="px-2 py-1 text-xs text-zinc-600 dark:text-zinc-400">+</button>
+                      <button onClick={() => updateQuantity(item.variantId, Math.min(50, item.quantity + 1))} className="px-2 py-1 text-xs text-zinc-600 dark:text-zinc-400">+</button>
                     </div>
                     <button
                       onClick={() => removeItem(item.variantId)}

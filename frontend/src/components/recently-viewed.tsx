@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useState, useEffect } from "react";
+import { useSyncExternalStore } from "react";
 import { useRecentlyViewedStore } from "@/store/recently-viewed.store";
 import { formatJod } from "@/lib/utils/format";
 
@@ -10,9 +10,7 @@ export function RecentlyViewed() {
   const { locale } = useParams<{ locale: string }>();
   const isAr = locale === "ar";
   const items = useRecentlyViewedStore((s) => s.items);
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => setMounted(true), []);
+  const mounted = useSyncExternalStore(() => () => {}, () => true, () => false);
 
   if (!mounted || items.length === 0) return null;
 

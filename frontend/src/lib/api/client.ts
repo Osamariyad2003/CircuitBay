@@ -1,4 +1,7 @@
-export { ApiError } from "./services";
+import { ApiError, getClerkToken } from "./services";
+import { apiConfig } from "./config";
+
+export { ApiError };
 export type { CheckoutRequestPayload, CheckoutResponsePayload, ShippingRate } from "./services";
 
 export interface ProblemDetails {
@@ -9,17 +12,18 @@ export interface ProblemDetails {
   errors?: Record<string, string[]>;
 }
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000/api";
-
 export async function apiFetch<T>(
   path: string,
   init?: RequestInit,
 ): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
+  const token = await getClerkToken();
+  const res = await fetch(`${apiConfig.baseUrl}${path}`, {
     ...init,
     credentials: "include",
+    signal: init?.signal ?? AbortSignal.timeout(apiConfig.timeout),
     headers: {
       "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...init?.headers,
     },
   });
@@ -31,7 +35,6 @@ export async function apiFetch<T>(
     } catch {
       // fallback to default
     }
-    const { ApiError } = await import("./services");
     throw new ApiError(res.status, problem.detail ?? problem.title ?? `Request failed with status ${res.status}`, problem as Record<string, unknown>);
   }
 

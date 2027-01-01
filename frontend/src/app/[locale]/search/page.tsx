@@ -17,23 +17,35 @@ export default function SearchPage() {
   const [totalCount, setTotalCount] = useState(0);
 
   useEffect(() => {
-    if (query.length < 2) {
-      setResults([]);
-      setTotalCount(0);
+    if (query.trim().length < 2) {
       return;
     }
-    setLoading(true);
-    catalogApi.list({ search: query, pageSize: 24 })
-      .then((res) => {
-        setResults(res.items);
-        setTotalCount(res.totalCount);
-      })
-      .catch(() => {
-        setResults([]);
-        setTotalCount(0);
-      })
-      .finally(() => setLoading(false));
+    let active = true;
+    const timer = setTimeout(() => {
+      setLoading(true);
+      catalogApi.list({ search: query.trim(), pageSize: 24 })
+        .then((res) => {
+          if (!active) return;
+          setResults(res.items);
+          setTotalCount(res.totalCount);
+        })
+        .catch(() => {
+          if (!active) return;
+          setResults([]);
+          setTotalCount(0);
+        })
+        .finally(() => {
+          if (active) setLoading(false);
+        });
+    }, 0);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [query]);
+
+  const effectiveResults = query.trim().length < 2 ? [] : results;
+  const effectiveTotalCount = query.trim().length < 2 ? 0 : totalCount;
 
   return (
     <div className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
@@ -42,9 +54,11 @@ export default function SearchPage() {
       </h1>
       {query && (
         <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-          {isAr
-            ? `${totalCount} نتيجة لـ "${query}"`
-            : `${totalCount} results for "${query}"`}
+          {query.trim().length < 2
+            ? (isAr ? "يرجى كتابة حرفين على الأقل للبحث" : "Please enter at least 2 characters to search")
+            : isAr
+              ? `${effectiveTotalCount} نتيجة لـ "${query}"`
+              : `${effectiveTotalCount} results for "${query}"`}
         </p>
       )}
 
@@ -55,7 +69,7 @@ export default function SearchPage() {
         </div>
       )}
 
-      {!loading && results.length === 0 && query && (
+      {!loading && effectiveResults.length === 0 && query.trim().length >= 2 && (
         <div className="mt-16 text-center">
           <svg className="mx-auto h-12 w-12 text-zinc-400" fill="none" viewBox="0 0 24 24" strokeWidth={1.5} stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" d="m21 21-5.197-5.197m0 0A7.5 7.5 0 1 0 5.196 5.196a7.5 7.5 0 0 0 10.607 10.607Z" />
@@ -83,9 +97,9 @@ export default function SearchPage() {
         </div>
       )}
 
-      {!loading && results.length > 0 && (
+      {!loading && effectiveResults.length > 0 && (
         <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {results.map((product) => (
+          {effectiveResults.map((product) => (
             <Link
               key={product.id}
               href={`/${locale}/products/${product.slug}`}

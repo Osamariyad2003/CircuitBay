@@ -47,23 +47,35 @@ export default function ProductDetailPage() {
   const [added, setAdded] = useState(false);
 
   useEffect(() => {
-    setLoading(true);
-    setError(false);
-    catalogApi.get(slug)
-      .then((data) => {
-        setProduct(data);
-        addRecentlyViewed({
-          productId: data.id,
-          name: data.name,
-          nameAr: data.nameAr,
-          slug: data.slug,
-          priceJod: data.variants[0]?.priceJod ?? 0,
-          image: data.mainImageUrl || "",
-          brand: data.brand.name,
+    let active = true;
+    const timer = setTimeout(() => {
+      setLoading(true);
+      setError(false);
+      catalogApi.get(slug)
+        .then((data) => {
+          if (!active) return;
+          setProduct(data);
+          addRecentlyViewed({
+            productId: data.id,
+            name: data.name,
+            nameAr: data.nameAr,
+            slug: data.slug,
+            priceJod: data.variants[0]?.priceJod ?? 0,
+            image: data.mainImageUrl || "",
+            brand: data.brand.name,
+          });
+        })
+        .catch(() => {
+          if (active) setError(true);
+        })
+        .finally(() => {
+          if (active) setLoading(false);
         });
-      })
-      .catch(() => setError(true))
-      .finally(() => setLoading(false));
+    }, 0);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
   }, [slug, addRecentlyViewed]);
 
   if (loading) {

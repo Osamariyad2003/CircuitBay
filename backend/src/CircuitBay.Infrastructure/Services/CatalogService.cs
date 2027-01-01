@@ -66,7 +66,7 @@ public class CatalogService : ICatalogService
             .Select(p => new ProductSuggestDto(
                 p.Id, p.Name, p.NameAr, p.Slug, p.MainImageUrl,
                 p.Variants.Where(v => v.InventoryItems.Any(i => i.OnHandQty - i.ReservedQty > 0))
-                    .Min(v => (decimal?)v.PriceJod) ?? p.Variants.Min(v => v.PriceJod)
+                    .Min(v => (decimal?)v.PriceJod) ?? p.Variants.Min(v => (decimal?)v.PriceJod) ?? 0m
             ))
             .ToListAsync(ct);
 
@@ -97,10 +97,16 @@ public class CatalogService : ICatalogService
         {
             var cat = await _db.Categories.FirstOrDefaultAsync(
                 c => c.Slug == request.CategorySlug && c.IsActive, ct);
-            if (cat != null)
+            if (cat == null)
             {
+                query = query.Where(_ => false);
+            }
+            else
+            {
+                var catPath = cat.Path;
+                var catPathPrefix = catPath.EndsWith('/') ? catPath : catPath + "/";
                 query = query.Where(p =>
-                    p.Category.Path.StartsWith(cat.Path));
+                    p.Category.Path == catPath || p.Category.Path.StartsWith(catPathPrefix));
             }
         }
 
@@ -136,6 +142,18 @@ public class CatalogService : ICatalogService
         // Condition filter
         if (request.Condition.HasValue)
             query = query.Where(p => p.Variants.Any(v => v.Condition == request.Condition.Value));
+
+        // Dynamic JSONB spec filters (spec.key=value)
+        if (request.Specs is { Count: > 0 } && _db.Database.IsNpgsql())
+        {
+            foreach (var (specKey, specValue) in request.Specs)
+            {
+                if (string.IsNullOrWhiteSpace(specKey) || string.IsNullOrWhiteSpace(specValue))
+                    continue;
+                var filterJson = JsonSerializer.Serialize(new Dictionary<string, string> { [specKey] = specValue });
+                query = query.Where(p => p.Variants.Any(v => EF.Functions.JsonContains(v.Specs, filterJson)));
+            }
+        }
 
         // ── Facets (computed on the filtered set before pagination) ──
         // EF Core DbContext is not thread-safe — run queries sequentially.
@@ -181,8 +199,8 @@ public class CatalogService : ICatalogService
         // ── Sorting ──
         query = request.SortBy switch
         {
-            "price_asc" => query.OrderBy(p => p.Variants.Min(v => v.PriceJod)),
-            "price_desc" => query.OrderByDescending(p => p.Variants.Min(v => v.PriceJod)),
+            "price_asc" => query.OrderBy(p => p.Variants.Min(v => (decimal?)v.PriceJod) ?? decimal.MaxValue),
+            "price_desc" => query.OrderByDescending(p => p.Variants.Min(v => (decimal?)v.PriceJod) ?? 0m),
             "newest" => query.OrderByDescending(p => p.CreatedAt),
             "name_asc" => query.OrderBy(p => p.Name),
             "name_desc" => query.OrderByDescending(p => p.Name),
@@ -199,7 +217,7 @@ public class CatalogService : ICatalogService
                 p.Id, p.Name, p.NameAr, p.Slug, p.MainImageUrl,
                 p.Brand.Name, p.Brand.Slug,
                 p.Category.Name, p.Category.Slug,
-                p.Variants.Min(v => v.PriceJod),
+                p.Variants.Min(v => (decimal?)v.PriceJod) ?? 0m,
                 p.Variants.Min(v => v.CompareAtPriceJod),
                 p.Variants.Any(v => v.InventoryItems.Any(i => i.OnHandQty - i.ReservedQty > 0)),
                 p.IsFeatured
@@ -266,7 +284,7 @@ public class CatalogService : ICatalogService
     public async Task<CompareResult> CompareProductsAsync(List<int> ids, CancellationToken ct)
     {
         if (ids.Count is 0 or > 4)
-            throw new ArgumentException("Compare 1–4 products.");
+            throw new BadRequestException("Compare 1–4 products.");
 
         var products = await _db.Products
             .Where(p => ids.Contains(p.Id) && p.IsActive)
@@ -282,18 +300,21 @@ public class CatalogService : ICatalogService
 
         var items = products.Select(p =>
         {
-            var primaryVariant = p.Variants.OrderBy(v => v.PriceJod).First();
+            var primaryVariant = p.Variants.OrderBy(v => v.PriceJod).FirstOrDefault();
             var mergedSpecs = new Dictionary<string, JsonElement>();
-            foreach (var key in allSpecKeys)
+            if (primaryVariant != null)
             {
-                if (primaryVariant.Specs.TryGetValue(key, out var val))
-                    mergedSpecs[key] = val;
+                foreach (var key in allSpecKeys)
+                {
+                    if (primaryVariant.Specs.TryGetValue(key, out var val))
+                        mergedSpecs[key] = val;
+                }
             }
 
             return new CompareProductDto(
                 p.Id, p.Name, p.NameAr, p.Slug, p.MainImageUrl, p.Brand.Name,
-                p.Variants.Min(v => v.PriceJod),
-                p.Variants.Min(v => v.CompareAtPriceJod),
+                primaryVariant?.PriceJod ?? 0m,
+                p.Variants.Count > 0 ? p.Variants.Min(v => v.CompareAtPriceJod) : null,
                 p.Variants.Any(v => v.InventoryItems.Any(i => i.OnHandQty - i.ReservedQty > 0)),
                 mergedSpecs
             );
@@ -305,7 +326,7 @@ public class CatalogService : ICatalogService
     public async Task<List<AvailabilityResult>> GetAvailabilityAsync(int productId, CancellationToken ct)
     {
         var variants = await _db.ProductVariants
-            .Where(v => v.ProductId == productId)
+            .Where(v => v.ProductId == productId && v.Product.IsActive)
             .Include(v => v.InventoryItems).ThenInclude(i => i.Warehouse)
             .ToListAsync(ct);
 
@@ -335,63 +356,100 @@ public class CatalogService : ICatalogService
 
     public async Task<AdminProductDto> CreateProductAsync(CreateProductRequest request, CancellationToken ct)
     {
+        if (string.IsNullOrWhiteSpace(request.Name))
+            throw new BadRequestException("Product name is required.");
+        if (string.IsNullOrWhiteSpace(request.Slug))
+            throw new BadRequestException("Product slug is required.");
+        if (string.IsNullOrWhiteSpace(request.Sku))
+            throw new BadRequestException("Product SKU is required.");
+        if (request.PriceJod < 0)
+            throw new BadRequestException("Price cannot be negative.");
+        if (request.CompareAtPriceJod.HasValue && request.CompareAtPriceJod.Value < 0)
+            throw new BadRequestException("Compare-at price cannot be negative.");
+        if (request.StockQuantity < 0)
+            throw new BadRequestException("Stock quantity cannot be negative.");
+
+        var normalizedSlug = request.Slug.Trim().ToLowerInvariant();
+        var normalizedSku = request.Sku.Trim();
+
+        if (await _db.Products.AnyAsync(p => p.Slug == normalizedSlug, ct))
+            throw new ConflictException($"A product with slug '{normalizedSlug}' already exists.");
+        if (await _db.ProductVariants.AnyAsync(v => v.Sku == normalizedSku, ct))
+            throw new ConflictException($"A product variant with SKU '{normalizedSku}' already exists.");
+
         var category = await _db.Categories.FindAsync([request.CategoryId], ct)
             ?? throw new NotFoundException("Category", request.CategoryId);
         var brand = await _db.Brands.FindAsync([request.BrandId], ct)
             ?? throw new NotFoundException("Brand", request.BrandId);
 
-        var product = new Domain.Entities.Product
+        var strategy = _db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
         {
-            Name = request.Name,
-            NameAr = request.NameAr,
-            Slug = request.Slug,
-            Description = request.Description,
-            DescriptionAr = request.DescriptionAr,
-            CategoryId = request.CategoryId,
-            BrandId = request.BrandId,
-            IsFeatured = request.IsFeatured,
-            MainImageUrl = request.MainImageUrl,
-            IsActive = true
-        };
+            await using var tx = await _db.Database.BeginTransactionAsync(ct);
 
-        _db.Products.Add(product);
-        await _db.SaveChangesAsync(ct);
-
-        var variant = new Domain.Entities.ProductVariant
-        {
-            ProductId = product.Id,
-            Sku = request.Sku,
-            PriceJod = request.PriceJod,
-            CompareAtPriceJod = request.CompareAtPriceJod,
-            Condition = Domain.Enums.ProductCondition.New
-        };
-
-        _db.ProductVariants.Add(variant);
-        await _db.SaveChangesAsync(ct);
-
-        var warehouse = await _db.Warehouses.FirstOrDefaultAsync(ct);
-        if (warehouse != null && request.StockQuantity > 0)
-        {
-            _db.InventoryItems.Add(new Domain.Entities.InventoryItem
+            var product = new Domain.Entities.Product
             {
-                VariantId = variant.Id,
-                WarehouseId = warehouse.Id,
-                OnHandQty = request.StockQuantity
-            });
-            await _db.SaveChangesAsync(ct);
-        }
+                Name = request.Name.Trim(),
+                NameAr = request.NameAr?.Trim() ?? string.Empty,
+                Slug = normalizedSlug,
+                Description = request.Description,
+                DescriptionAr = request.DescriptionAr,
+                CategoryId = request.CategoryId,
+                BrandId = request.BrandId,
+                IsFeatured = request.IsFeatured,
+                MainImageUrl = request.MainImageUrl,
+                IsActive = true
+            };
 
-        return new AdminProductDto(
-            product.Id, product.Name, product.NameAr, product.Slug,
-            product.MainImageUrl, brand.Name, category.Name,
-            variant.Sku, variant.PriceJod, variant.CompareAtPriceJod,
-            request.StockQuantity, product.IsFeatured, product.IsActive,
-            product.CreatedAt
-        );
+            _db.Products.Add(product);
+            await _db.SaveChangesAsync(ct);
+
+            var variant = new Domain.Entities.ProductVariant
+            {
+                ProductId = product.Id,
+                Sku = normalizedSku,
+                PriceJod = request.PriceJod,
+                CompareAtPriceJod = request.CompareAtPriceJod,
+                Condition = Domain.Enums.ProductCondition.New
+            };
+
+            _db.ProductVariants.Add(variant);
+            await _db.SaveChangesAsync(ct);
+
+            var initialStock = 0;
+            if (request.StockQuantity > 0)
+            {
+                var warehouse = await _db.Warehouses.FirstOrDefaultAsync(ct)
+                    ?? throw new ConflictException("No warehouse configured to hold initial stock.");
+                _db.InventoryItems.Add(new Domain.Entities.InventoryItem
+                {
+                    VariantId = variant.Id,
+                    WarehouseId = warehouse.Id,
+                    OnHandQty = request.StockQuantity
+                });
+                await _db.SaveChangesAsync(ct);
+                initialStock = request.StockQuantity;
+            }
+
+            await tx.CommitAsync(ct);
+
+            return new AdminProductDto(
+                product.Id, product.Name, product.NameAr, product.Slug,
+                product.MainImageUrl, brand.Name, category.Name,
+                variant.Sku, variant.PriceJod, variant.CompareAtPriceJod,
+                initialStock, product.IsFeatured, product.IsActive,
+                product.CreatedAt
+            );
+        });
     }
 
     public async Task<AdminProductDto> UpdateProductAsync(int id, UpdateProductRequest request, CancellationToken ct)
     {
+        if (request.PriceJod.HasValue && request.PriceJod.Value < 0)
+            throw new BadRequestException("Price cannot be negative.");
+        if (request.CompareAtPriceJod.HasValue && request.CompareAtPriceJod.Value < 0)
+            throw new BadRequestException("Compare-at price cannot be negative.");
+
         var product = await _db.Products
             .Include(p => p.Brand)
             .Include(p => p.Category)
@@ -399,12 +457,23 @@ public class CatalogService : ICatalogService
             .FirstOrDefaultAsync(p => p.Id == id, ct)
             ?? throw new NotFoundException("Product", id);
 
-        if (request.Name != null) product.Name = request.Name;
-        if (request.NameAr != null) product.NameAr = request.NameAr;
+        if (request.CategoryId.HasValue)
+        {
+            if (!await _db.Categories.AnyAsync(c => c.Id == request.CategoryId.Value, ct))
+                throw new NotFoundException("Category", request.CategoryId.Value);
+            product.CategoryId = request.CategoryId.Value;
+        }
+        if (request.BrandId.HasValue)
+        {
+            if (!await _db.Brands.AnyAsync(b => b.Id == request.BrandId.Value, ct))
+                throw new NotFoundException("Brand", request.BrandId.Value);
+            product.BrandId = request.BrandId.Value;
+        }
+
+        if (request.Name != null) product.Name = request.Name.Trim();
+        if (request.NameAr != null) product.NameAr = request.NameAr.Trim();
         if (request.Description != null) product.Description = request.Description;
         if (request.DescriptionAr != null) product.DescriptionAr = request.DescriptionAr;
-        if (request.CategoryId.HasValue) product.CategoryId = request.CategoryId.Value;
-        if (request.BrandId.HasValue) product.BrandId = request.BrandId.Value;
         if (request.IsFeatured.HasValue) product.IsFeatured = request.IsFeatured.Value;
         if (request.IsActive.HasValue) product.IsActive = request.IsActive.Value;
         if (request.MainImageUrl != null) product.MainImageUrl = request.MainImageUrl;

@@ -17,6 +17,11 @@ interface BuilderProduct {
   slug: string;
   category: string;
   categoryName?: string;
+  stock: number;
+  rating: number;
+  reviewCount: number;
+  shortSpec?: string;
+  shortSpecAr?: string;
 }
 
 interface SlotDef {
@@ -157,6 +162,11 @@ export default function PcBuilderPage() {
       image: p.image,
       slug: p.slug,
       category: p.category,
+      stock: p.stock,
+      rating: p.rating,
+      reviewCount: p.reviewCount,
+      shortSpec: p.shortSpec,
+      shortSpecAr: p.shortSpecAr,
     }))
   );
 
@@ -177,6 +187,7 @@ export default function PcBuilderPage() {
             slug: string;
             categorySlug?: string;
             categoryName?: string;
+            inStock?: boolean;
           }) => ({
             id: item.id,
             name: item.name,
@@ -186,6 +197,9 @@ export default function PcBuilderPage() {
             slug: item.slug,
             category: item.categorySlug || "",
             categoryName: item.categoryName || "",
+            stock: item.inStock === false ? 0 : 10,
+            rating: 4.5,
+            reviewCount: 12,
           })
         );
         setProducts(mapped);
