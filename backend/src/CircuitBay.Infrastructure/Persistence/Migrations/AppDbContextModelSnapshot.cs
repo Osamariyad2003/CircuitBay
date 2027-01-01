@@ -402,6 +402,7 @@ namespace CircuitBay.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<int>("UsedCount")
+                        .IsConcurrencyToken()
                         .HasColumnType("integer");
 
                     b.Property<decimal>("Value")
@@ -725,7 +726,8 @@ namespace CircuitBay.Infrastructure.Persistence.Migrations
                         .HasColumnType("text");
 
                     b.Property<decimal>("CodFeeJod")
-                        .HasColumnType("numeric");
+                        .HasPrecision(12, 3)
+                        .HasColumnType("numeric(12,3)");
 
                     b.Property<string>("CouponCode")
                         .HasColumnType("text");
